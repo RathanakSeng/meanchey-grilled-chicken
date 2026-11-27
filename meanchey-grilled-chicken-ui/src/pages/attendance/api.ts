@@ -7,6 +7,7 @@ import { useLocalized } from '@/lib/format'
 import { TRACKED_ROLES } from '@/lib/roles'
 import type {
   AttendanceCalendar,
+  AttendanceDashboard,
   AttendanceDay,
   AttendanceRecord,
   AttendanceSummary,
@@ -60,6 +61,18 @@ export const attendanceKeys = {
   employeeScheduleAll: ['attendance-employee-schedule'] as const,
   holidayExceptions: (holidayId: string) => ['attendance-holiday-exceptions', holidayId] as const,
   holidayExceptionsAll: ['attendance-holiday-exceptions'] as const,
+  dashboard: (params: DashboardParams) => ['attendance-dashboard', params] as const,
+  dashboardAll: ['attendance-dashboard'] as const,
+}
+
+/** The dashboard's filters (empty string / list: not filtered). */
+export interface DashboardParams {
+  from: string
+  to: string
+  workplaceId: string
+  role: '' | 'staff' | 'supervisor'
+  shift: '' | ShiftCode
+  employeeIds: string[]
 }
 
 export interface EmployeeScheduleParams {
@@ -136,6 +149,23 @@ export function useAttendanceDay(params: DayParams) {
           },
         })
       ).data,
+    placeholderData: (previous) => previous,
+    refetchInterval: 60_000,
+  })
+}
+
+/** The dashboard over a period and filters (attendance.view); refetched every minute (Today). */
+export function useAttendanceDashboard(params: DashboardParams) {
+  return useQuery({
+    queryKey: attendanceKeys.dashboard(params),
+    queryFn: async () => {
+      const query = new URLSearchParams({ from: params.from, to: params.to })
+      if (params.workplaceId) query.set('workplace_id', params.workplaceId)
+      if (params.role) query.set('role', params.role)
+      if (params.shift) query.set('shift', params.shift)
+      for (const id of params.employeeIds) query.append('employee_ids', id)
+      return (await api.get<AttendanceDashboard>(`/attendance/dashboard?${query}`)).data
+    },
     placeholderData: (previous) => previous,
     refetchInterval: 60_000,
   })
@@ -313,6 +343,7 @@ export function invalidateAttendance(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: attendanceKeys.meToday })
   void queryClient.invalidateQueries({ queryKey: attendanceKeys.dayAll })
   void queryClient.invalidateQueries({ queryKey: attendanceKeys.summaryAll })
+  void queryClient.invalidateQueries({ queryKey: attendanceKeys.dashboardAll })
   // A fix changes the month's balance, which the Requests tab shows.
   void queryClient.invalidateQueries({ queryKey: ['attendance-requests'] })
 }

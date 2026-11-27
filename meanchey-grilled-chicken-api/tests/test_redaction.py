@@ -402,6 +402,7 @@ EXTRA_QUERIES = [
     "/audit-logs?action=preparation.finish",
     "/audit-logs?entity_type=preparation",
     "/attendance/day?date=2026-10-01",
+    "/attendance/dashboard?from=2026-01-01&to=2026-12-31",
     "/audit-logs?action=attendance.correct",
     "/audit-logs?action=attendance.schedule_update",
     "/audit-logs?action=workplace.create",

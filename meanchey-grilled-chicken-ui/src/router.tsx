@@ -98,6 +98,9 @@ const EmployeeAttendancePage = lazy(() =>
 const RequestsPage = lazy(() =>
   import('@/pages/attendance/requests/RequestsPage').then((m) => ({ default: m.RequestsPage })),
 )
+const DashboardPage = lazy(() =>
+  import('@/pages/attendance/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+)
 const TodayPage = lazy(() => import('@/pages/attendance/TodayPage').then((m) => ({ default: m.TodayPage })))
 const SchedulingListPage = lazy(() =>
   import('@/pages/attendance/scheduling/SchedulingListPage').then((m) => ({ default: m.SchedulingListPage })),
@@ -333,6 +336,16 @@ export const router = createBrowserRouter([
                   <RequireAccess permission="attendance.view">
                     <PageLoading>
                       <TodayPage />
+                    </PageLoading>
+                  </RequireAccess>
+                ),
+              },
+              {
+                path: 'dashboard',
+                element: (
+                  <RequireAccess permission="attendance.view">
+                    <PageLoading>
+                      <DashboardPage />
                     </PageLoading>
                   </RequireAccess>
                 ),

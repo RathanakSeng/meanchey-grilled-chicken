@@ -44,6 +44,7 @@ from app.schemas.attendance import (
     WorkplaceOut,
     WorkplaceUpdate,
 )
+from app.schemas.attendance_dashboard import DashboardOut
 from app.schemas.attendance_request import (
     MyRequestsOut,
     RequestApproveIn,
@@ -64,6 +65,7 @@ from app.schemas.attendance_schedule import (
     HolidayExceptionsOut,
     HolidayExceptionWriteOut,
 )
+from app.services import attendance_dashboard_service as dsv
 from app.services import attendance_service as svc
 from app.services import employee_schedule_service as esv
 from app.services import request_service as rsv
@@ -194,6 +196,34 @@ async def day(
     """KPIs per shift (overall and per workplace) and one row per employee in the viewer's
     scope (default: today), optionally for one workplace."""
     return await svc.day_view(session, actor, date_, workplace_id)
+
+
+@router.get("/dashboard", response_model=DashboardOut)
+async def dashboard(
+    actor: CanView,
+    session: SessionDep,
+    from_: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    workplace_id: uuid.UUID | None = None,
+    role: Literal["staff", "supervisor"] | None = None,
+    shift: Literal["morning", "afternoon"] | None = None,
+    employee_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
+) -> DashboardOut:
+    """KPIs, today's shifts, trend, weekday × shift heatmap, lateness buckets, per workplace /
+    role, one row per employee and data quality, for `from`–`to` (inclusive, at most 366 days;
+    default this month) in the viewer's scope. Every employee row equals their My attendance
+    KPIs for the same period. `employee_ids` (repeat it) outside the scope → 403
+    FORBIDDEN_SCOPE."""
+    return await dsv.dashboard(
+        session,
+        actor,
+        from_,
+        to,
+        workplace_id,
+        Role(role) if role else None,
+        shift,
+        employee_ids,
+    )
 
 
 @router.get("/users/{user_id}/summary", response_model=SummaryOut)

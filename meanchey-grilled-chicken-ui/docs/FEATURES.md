@@ -103,6 +103,7 @@ Home                      everyone
 ├── Attendance            staff, supervisors, attendance.view / .scheduling   /attendance
 │   ├── (check screen)    staff, supervisors /attendance/check
 │   ├── My attendance     staff, supervisors /attendance/me  (?year&month)
+│   ├── Dashboard         attendance.view   /attendance/dashboard  (?period&from&to&workplace&role&shift&employees)
 │   ├── Today             attendance.view   /attendance/today  (?date&workplace&status&role&q&shift)
 │   ├── Scheduling        attendance.view or .scheduling   /attendance/scheduling (workplaces) → /:workplaceId  (?m)
 │   └── (employee)        attendance.view   /attendance/employees/:id  (?year&month; from Today)
@@ -558,6 +559,40 @@ After a month ends, a tracked employee whose **missing time is at least 1 hour**
 
 **The bell and Telegram:** 📝 *{name} sent a request for October 2026: missing 6 h 45 — salary cut 2 h, unpaid extra work 4 h 45* (reviewers), ✅ approved (*with changes* + the comment), ❌ rejected (the reason) and 🔔 the 1st-of-month reminder. A request alert opens `/attendance/requests?request=<id>`; the reminder opens the page.
 
+### 7.8 Dashboard (ផ្ទាំងសង្ខេប, `/attendance/dashboard`, `attendance.view`)
+
+How attendance went over a period for everyone in scope (API FEATURES §22.18). **Every employee's figures are their My attendance figures** for the same period: the API uses one calculation for both. Staff don't see the menu entry (they keep My attendance).
+
+From top to bottom (one column on phones and in the Mini App):
+
+1. **Filters**, all kept in the address (`?period=today|week|month|custom&from&to&workplace&role&shift&employees=id,id`), so a view can be shared and reloaded:
+   - **Period** chips: Today, This week (Monday–Sunday), **This month** (the default), Custom (two date pickers, at most 366 days; an over-long or reversed range shows a warning).
+   - **Workplace** (only when there is more than one), **Role**, **Shift**.
+   - **Employees**: a searchable multi-select of the employees in scope (Khmer and English names, Telegram username), narrowed to the chosen workplace and role.
+   - **Reset filters**.
+2. **Six KPI cards** (two per row on phones):
+   - Attendance rate (*141 of 156 shifts*);
+   - Absence rate (*54 h of 546 h scheduled*);
+   - Lateness rate (*45 late · avg 17m*);
+   - Forgot check-out;
+   - **Hours balance**: red when negative, green when positive, with *+17.9 h extra · −66.9 h missing*;
+   - Pending requests (*0 approved · 0 rejected*), counting requests submitted in the period.
+3. **Today · live**: one card per shift, whatever the period, with the other filters applied. Each card shows its times and a status badge (*Upcoming*, *Check-in open*, *In progress*, *Ended*), then *checked in / expected*, late, absent and not yet. The shift under way is outlined.
+4. **Trend** (a line chart, recharts): attendance rate as a solid line and lateness rate as a dashed line, per day, or per week when the period is over 62 days. The tooltip shows the date and both rates. Next to it on PC, the **weekday × shift heatmap**: darker cells are worse ((late + absent) ÷ expected); hovering or tapping a cell shows its counts (*Mon · Morning shift: 12 expected, 2 late, 1 absent (25.0%)*).
+5. **How late**: horizontal bars for 1–5, 6–15, 16–30 and 31–44 minutes (45+ only when there is one). Next to it, **Attendance rate by group**: per workplace (hidden when the data has only one) and per role.
+6. **Employees table**:
+   - **Columns:** name, role, workplace (with several), expected, attended, rate, late, late time (*1h 20* / *15m*), absent, forgot check-out, extra, missing and balance hours (*+2 h* / *−3 h*), pending requests, latest request.
+   - **Sorting:** every column. Tap a header for ascending, again for descending, a third time for the default order.
+   - **Needs attention:** the top 5 by absent × 2 + late + forgot (never at 0) are tinted red with a *Needs attention* label.
+   - **Links:** a name opens that employee's attendance page; the supervisor's own row opens My attendance.
+   - **Phones:** the table scrolls sideways inside its card; the page itself never does.
+   - **Excel** exports exactly the rows on screen, in their order, built in the browser with ExcelJS. The file has a title, the period and active filters, headers in the current language, numbers as numbers, and the needs-attention rows tinted. In the Mini App the file is offered through the share sheet.
+7. **Data quality**: manual corrections in the period, and refused check-ins (too far, poor GPS (only before GPS accuracy stopped refusing), other), with the total.
+
+**States:** skeletons while loading; *No shifts in this period* when nothing counts; on an error, the message with **Try again**. The page refetches every minute (Today).
+
+Rates have one decimal (*92.5%*), hours at most one (*−3.5 h*). All texts are in English and Khmer.
+
 ## 8. Settings
 
 **Path:** `/settings`. **Who can open it:** everyone.
@@ -867,6 +902,7 @@ Supervisors never see detailed permissions; they see feature levels only on the 
 | Attendance → check screen, My attendance, Home card (check in / out) | ❌ (not tracked) | ❌ (not tracked) | ✅ always | ✅ always |
 | Turn supervisor attendance on / off (User form → Track attendance) | ✅ | ✅ | ❌ never | ❌ never |
 | Attendance → Today (each day's attendance in scope) | ✅ staff and supervisors | Attendance = View only (default) | Attendance = View only (default Off): staff | ❌ never |
+| Attendance → Dashboard (KPIs, trend, heatmap, employee table, Excel) | ✅ staff and supervisors | Attendance = View only (default) | Attendance = View only (default Off): staff and their own row | ❌ never (My attendance only) |
 | Fix / add attendance records | ✅ | Attendance corrections = Full (default) | Attendance corrections = Full (default Off): staff | ❌ never |
 | Settings → Workplaces (view: list, location, schedule read-only, employees) | ✅ | Workplaces ≥ View only (default; set by the superadmin) | ❌ never | ❌ never |
 | Edit existing workplaces (name, address, map pin, radius) | ✅ | Workplaces ≥ Record (default View only; set by the superadmin) | ❌ never | ❌ never |

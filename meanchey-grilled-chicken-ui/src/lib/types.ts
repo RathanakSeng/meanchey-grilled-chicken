@@ -1699,3 +1699,118 @@ export interface AttendanceRequestPage extends Page<AttendanceRequestRow> {
 export interface AttendanceRequestSettings {
   request_deadline_day: number
 }
+
+// --- Attendance dashboard (GET /attendance/dashboard) ---------------------------------------------
+// Rates are percentages with one decimal (0–100), null without a denominator; durations are
+// minutes. Every employee row equals their My attendance KPIs for the same period.
+
+export type DashboardRequestStatus = 'pending' | 'approved' | 'rejected'
+
+export interface DashboardKpis {
+  expected: number
+  attended: number
+  attendance_rate: number | null
+  absent: number
+  absent_minutes: number
+  scheduled_minutes: number
+  absence_rate: number | null
+  late: number
+  late_minutes: number
+  lateness_rate: number | null
+  avg_late_minutes: number | null
+  forgot: number
+  forgot_checkout_rate: number | null
+  extra_minutes: number
+  missing_minutes: number
+  balance_minutes: number
+  requests: Record<DashboardRequestStatus, number>
+}
+
+export interface DashboardTodayShift {
+  code: ShiftCode
+  name_km: string
+  name_en: string
+  start: string
+  end: string
+  status: 'upcoming' | 'open' | 'in_progress' | 'ended'
+  expected: number
+  checked_in: number
+  late: number
+  absent: number
+  not_yet: number
+  no_record: number
+}
+
+export interface DashboardTrendPoint {
+  start: string
+  end: string
+  expected: number
+  attended: number
+  late: number
+  attendance_rate: number | null
+  lateness_rate: number | null
+}
+
+export interface DashboardHeatCell {
+  weekday: number
+  shift_code: ShiftCode
+  expected: number
+  late: number
+  absent: number
+  rate: number | null
+}
+
+export type LatenessBucket = '1-5' | '6-15' | '16-30' | '31-44' | '45+'
+
+export interface DashboardGroup {
+  id?: string | null
+  name?: string | null
+  role?: Role | null
+  employees: number
+  expected: number
+  attended: number
+  late: number
+  absent: number
+  attendance_rate: number | null
+}
+
+export interface DashboardEmployee {
+  user: UserRef
+  role: Role
+  workplace: WorkplaceRef | null
+  expected: number
+  attended: number
+  late_count: number
+  late_minutes: number
+  absent: number
+  forgot: number
+  extra_minutes: number
+  missing_minutes: number
+  balance_minutes: number
+  attendance_rate: number | null
+  pending_requests: number
+  latest_request_status: DashboardRequestStatus | null
+  score: number
+  needs_attention: boolean
+}
+
+export interface AttendanceDashboard {
+  timezone: string
+  server_time: string
+  period: { start: string; end: string; days: number; bucket: 'day' | 'week'; today: string }
+  kpis: DashboardKpis
+  today: { date: string; day_off: boolean; shifts: DashboardTodayShift[] }
+  trend: DashboardTrendPoint[]
+  heatmap: DashboardHeatCell[]
+  lateness_buckets: { key: LatenessBucket; count: number }[]
+  by_workplace: DashboardGroup[]
+  by_role: DashboardGroup[]
+  employees: DashboardEmployee[]
+  data_quality: {
+    corrections: number
+    refused_check_ins: { too_far: number; poor_gps: number; other: number; total: number }
+  }
+  shifts: { code: ShiftCode; name_km: string; name_en: string }[]
+  workplace_options: WorkplaceRef[]
+  employee_options: { user: UserRef; role: Role; workplace_id: string | null }[]
+}

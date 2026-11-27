@@ -115,6 +115,15 @@ export const NAV_ITEMS: NavItem[] = [
         roles: TRACKED_ROLES,
       },
       {
+        // KPIs, trend, heatmap and one row per employee over a period (attendance.view; staff
+        // never see it and keep My attendance). Above Today.
+        to: paths.attendanceDashboard,
+        labelKey: 'nav.attendanceDashboard',
+        descriptionKey: 'attendance.dashboard.description',
+        icon: 'grid',
+        permission: 'attendance.view',
+      },
+      {
         to: paths.attendanceToday,
         labelKey: 'nav.attendanceToday',
         descriptionKey: 'attendance.today.description',

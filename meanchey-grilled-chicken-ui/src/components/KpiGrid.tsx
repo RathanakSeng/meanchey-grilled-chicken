@@ -27,6 +27,8 @@ const COLUMNS: Record<number, string> = {
   2: 'grid-cols-2',
   3: 'grid-cols-3',
   4: 'grid-cols-2 lg:grid-cols-4',
+  // The attendance dashboard: 2 per row on phones (the Mini App), 3 on tablets, 6 on wide screens.
+  6: 'grid-cols-2 md:grid-cols-3 2xl:grid-cols-6',
 }
 
 /**

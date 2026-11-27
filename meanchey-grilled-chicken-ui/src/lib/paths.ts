@@ -24,6 +24,7 @@ export const paths = {
   myAttendance: '/attendance/me',
   attendanceEmployee: (id: string) => `/attendance/employees/${id}`,
   attendanceToday: '/attendance/today',
+  attendanceDashboard: '/attendance/dashboard',
   attendanceRequests: '/attendance/requests',
   attendanceScheduling: '/attendance/scheduling',
   attendanceSchedulingEmployees: '/attendance/scheduling/employees',

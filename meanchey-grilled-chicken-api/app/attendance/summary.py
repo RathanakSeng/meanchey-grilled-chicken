@@ -9,6 +9,10 @@ schedule change never rewrites the past and corrected records count with their c
 - **late** = late records, sum(late_minutes); **early** / **overtime** = records with minutes > 0
 - missing = absent + late minutes; extra = early + overtime minutes; balance = extra - missing
 - forgot check-out = records with `checkout_status = forgot_checkout`
+- scheduled = sum(scheduled minutes) over every counted record (the dashboard's absence rate)
+
+Which records count (days off and untracked periods excluded) is decided once, for My
+attendance and the dashboard alike, in `app.services.attendance_kpi_service`.
 """
 
 import calendar
@@ -102,6 +106,7 @@ class Kpis:
     early: Count
     overtime: Count
     forgot_checkout: int = 0
+    scheduled_minutes: int = 0
 
     @property
     def missing_minutes(self) -> int:
@@ -127,6 +132,7 @@ def kpis(records: Iterable[SummaryRecord], shift_codes: Sequence[str]) -> Kpis:
     )
     for r in records:
         scheduled = scheduled_minutes(r)
+        out.scheduled_minutes += scheduled
         if r.status == "absent":
             out.absent.add(r.shift_code, scheduled)
             continue
