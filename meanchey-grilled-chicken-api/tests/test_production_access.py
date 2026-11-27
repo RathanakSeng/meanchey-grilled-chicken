@@ -248,7 +248,7 @@ async def test_record_can_fill_and_finish_but_not_reopen_or_cancel(
     )
     assert_error(r, 403, "MISSING_PERMISSION")
 
-    # The GM sets the packaging plan (staff don't hold production_plan.*).
+    # The GM sets the packaging plan (this staff member has no Production plan access).
     gm = auth(world["gm"])
     plan = f"/production-plans/{batch['id']}"
     body = {"version": batch["version"], "expected_big": 5, "expected_small": 0}

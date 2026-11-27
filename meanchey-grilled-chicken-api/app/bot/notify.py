@@ -31,6 +31,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Language, Notification, Role, User, utcnow
 from app.models.order import BOX_COLORS
+from app.permissions.service import effective_permissions
 from app.services.notification_service import (
     CHECKED_IN,
     CHECKED_OUT,
@@ -392,11 +393,24 @@ def attendance_alert_message(row: Notification, lang: Language) -> str:
     )
 
 
+def _completed_button(row: Notification, can_view_batch: bool) -> tuple[str, str]:
+    """A completed batch opens step 3, or its plan for a recipient who can't see batches."""
+    if can_view_batch:
+        return "open_batch", f"/workstation/production/{row.entity_id}?step=3"
+    return "open_plan", f"/workstation/production-plans/{row.entity_id}"
+
+
 def message_for(
-    row: Notification, lang: Language, actor_name: str | None = None
+    row: Notification,
+    lang: Language,
+    actor_name: str | None = None,
+    *,
+    can_view_batch: bool = True,
 ) -> tuple[str, InlineKeyboardMarkup | None]:
     """The alert text (HTML) and its Mini App button (none for attendance alerts), in `lang`.
-    `actor_name`: who acted, for alerts that name them (None: "System")."""
+    `actor_name`: who acted, for alerts that name them (None: "System"). `can_view_batch`: the
+    recipient holds `production.view`; without it a completed batch's button opens its plan
+    (staff with only Production plan access never land on a 403)."""
     p: dict[str, Any] = row.payload
     again = t(lang, "again") if p.get("repeat") else ""
     code = escape(str(p.get("code", "")))
@@ -442,7 +456,7 @@ def message_for(
             big=p.get("actual_big"),
             small=p.get("actual_small"),
         )
-        button, path = "open_batch", f"/workstation/production/{row.entity_id}?step=3"
+        button, path = _completed_button(row, can_view_batch)
     else:
         text = t(
             lang,
@@ -455,7 +469,7 @@ def message_for(
             as_=p.get("actual_small"),
             comment=escape(p.get("comment") or ""),
         )
-        button, path = "open_batch", f"/workstation/production/{row.entity_id}?step=3"
+        button, path = _completed_button(row, can_view_batch)
     url = mini_app_link(path)
     keyboard = None
     if url:
@@ -488,6 +502,8 @@ async def _send_all(ids: list[uuid.UUID], bot: Bot | None) -> dict[str, int]:
             if actor_ids
             else {}
         )
+        # Recipient id -> holds production.view (only asked for completed-batch alerts).
+        batch_viewers: dict[uuid.UUID, bool] = {}
         for row in rows:
             user = users.get(row.user_id)
             if bot is None:
@@ -503,7 +519,15 @@ async def _send_all(ids: list[uuid.UUID], bot: Bot | None) -> dict[str, int]:
                 # The superadmin reads as "System" to everyone else (redaction, like the bell).
                 hidden = actor is not None and actor.role == Role.SUPERADMIN != user.role
                 actor_name = actor.full_name if actor is not None and not hidden else None
-                text, keyboard = message_for(row, user.language, actor_name)
+                can_view_batch = True
+                if row.type == COMPLETED:
+                    if user.id not in batch_viewers:
+                        perms = await effective_permissions(session, user)
+                        batch_viewers[user.id] = "production.view" in perms
+                    can_view_batch = batch_viewers[user.id]
+                text, keyboard = message_for(
+                    row, user.language, actor_name, can_view_batch=can_view_batch
+                )
                 try:
                     await bot.send_message(user.telegram_user_id, text, reply_markup=keyboard)
                 except Exception as e:  # blocked bot, network, bad request: logged, not retried

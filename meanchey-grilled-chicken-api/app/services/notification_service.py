@@ -6,7 +6,9 @@
   preparation alerts: `preparation.update`. Attendance alerts (check-ins / check-outs and the
   per-shift absent / forgot check-out lists, `app/attendance/alerts.py`): general managers
   holding `attendance.checkin_alerts` only (`gm_recipients`: not the superadmin).
-  Staff can hold neither. The actor is included when they qualify.
+  Staff can hold `production_plan.view` (given by the GM or a supervisor), so they get the
+  production alerts; the other alert permissions aren't assignable to them. The actor is included
+  when they qualify.
 - **Creation:** `notify()` inserts one row per recipient in the caller's transaction (e.g. the step
   2 Finish), so an alert exists exactly when the action committed. The new ids are queued on the
   session (`session.info`); the router hands them to a background task after the response

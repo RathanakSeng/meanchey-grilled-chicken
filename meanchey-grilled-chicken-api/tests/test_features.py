@@ -176,6 +176,7 @@ async def test_gm_sees_staff_features_off_by_default(client, make_user) -> None:
         "suppliers",
         "customers",
         "production",
+        "production_plan",
         "inventory",
         "orders",
         "order_export",

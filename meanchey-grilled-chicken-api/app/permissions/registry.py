@@ -252,7 +252,8 @@ PERMISSIONS += [
             "មើលផ្ទាំងផែនការវេចខ្ចប់ និងផែនការរបស់បាច់នីមួយៗ ព្រមទាំងទទួលការជូនដំណឹងផលិតកម្ម "
             "(ការផលិតរួចរាល់ ផលិតកម្មបានបញ្ចប់)។"
         ),
-        assignable_to=_MANAGERS,
+        # Staff too (default Off): the GM, or a supervisor up to its own level, can give it.
+        assignable_to=_EVERYONE,
     ),
     PermissionDef(
         code="production_plan.manage",
@@ -261,7 +262,7 @@ PERMISSIONS += [
         name_km="កំណត់ផែនការវេចខ្ចប់",
         description_en="Fill in, edit and confirm the packaging plan that step 3 waits for.",
         description_km="បំពេញ កែប្រែ និងបញ្ជាក់ផែនការវេចខ្ចប់ ដែលជំហានទី៣ ត្រូវរង់ចាំ។",
-        assignable_to=_MANAGERS,
+        assignable_to=_EVERYONE,
     ),
 ]
 
@@ -692,7 +693,7 @@ FEATURES: list[FeatureDef] = [
             "ផែនការវេចខ្ចប់ រវាងការផលិត និងការវេចខ្ចប់។ មើលប៉ុណ្ណោះ៖ មើលផែនការ និងទទួលការជូនដំណឹង"
             "ផលិតកម្ម។ សិទ្ធិពេញលេញ៖ អាចកំណត់ និងបញ្ជាក់ផែនការបានផងដែរ។"
         ),
-        applies_to=(Role.GENERAL_MANAGER, Role.SUPERVISOR),
+        applies_to=(Role.GENERAL_MANAGER, Role.SUPERVISOR, Role.STAFF),
         levels=(
             ("off", ()),
             ("view", ("production_plan.view",)),
@@ -1085,7 +1086,7 @@ DEFAULT_PERMISSIONS: dict[Role, frozenset[str]] = {
             "staff_access": "full",
         },
     ),
-    # Every feature off.
+    # Every feature off (the production plan included: the GM or a supervisor gives it).
     Role.STAFF: _feature_defaults(Role.STAFF, {}),
 }
 

@@ -289,7 +289,11 @@ export function useNotificationText() {
   }
 }
 
-function targetOf(n: AppNotification): string {
+/**
+ * Where an alert opens. `canViewBatch` (production.view): without it a completed batch opens its
+ * plan instead of step 3, so staff with only Production plan access never hit a 403.
+ */
+function targetOf(n: AppNotification, canViewBatch: boolean): string {
   if (n.type === 'attendance.checked_in' || n.type === 'attendance.checked_out') {
     return paths.attendanceEmployee(String(n.payload.user_id))
   }
@@ -311,7 +315,7 @@ function targetOf(n: AppNotification): string {
   if (isOrderAlert(n)) return paths.order(n.entity_id)
   if (n.type === 'preparation.finished') return paths.preparation(n.entity_id)
   if (n.type === 'inventory.cleared') return paths.inventoryClear(n.entity_id)
-  return n.type === 'production.processing_finished'
+  return n.type === 'production.processing_finished' || !canViewBatch
     ? paths.productionPlan(n.entity_id)
     : paths.productionBatch(n.entity_id, 3)
 }
@@ -323,6 +327,7 @@ function Items({ onDone }: { onDone(): void }) {
   const formatDate = useFormatDate()
   const textOf = useNotificationText()
   const canViewAttendance = usePermission('attendance.view')
+  const canViewBatch = usePermission('production.view')
 
   const list = useQuery({
     queryKey: notificationKeys.list(LIST_PARAMS),
@@ -350,7 +355,7 @@ function Items({ onDone }: { onDone(): void }) {
     // Attendance alerts open attendance pages: without Attendance (view), just mark them read.
     if (isAttendanceAlert(n) && !canViewAttendance) return
     onDone()
-    navigate(targetOf(n))
+    navigate(targetOf(n, canViewBatch))
   }
 
   if (list.isPending) {

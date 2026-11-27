@@ -118,6 +118,7 @@ async def test_supervisor_sets_staff_levels_within_its_own(client, session, make
         "suppliers",
         "customers",
         "production",
+        "production_plan",
         "inventory",
         "orders",
         "order_export",
@@ -125,11 +126,14 @@ async def test_supervisor_sets_staff_levels_within_its_own(client, session, make
         "preparation",
     }
     assert all(f["can_edit"] for f in features.values())
-    # Export and containers are Off for supervisors by default: only Off is within its own access.
-    held = {k: f for k, f in features.items() if k not in ("order_export", "order_containers")}
+    # Export, containers and the production plan are Off for supervisors by default: only Off is
+    # within its own access.
+    off = ("order_export", "order_containers", "production_plan")
+    held = {k: f for k, f in features.items() if k not in off}
     assert all(all(_allowed(f).values()) for f in held.values())
     for code in ("order_export", "order_containers"):
         assert _allowed(features[code]) == {"off": True, "full": False}
+    assert _allowed(features["production_plan"]) == {"off": True, "view": False, "full": False}
 
     for feature, level in (("suppliers", "full"), ("customers", "view"), ("production", "record")):
         r = await _set(client, sup, staff, feature, level)

@@ -79,7 +79,7 @@ async def _set_level(client, actor, target, level: str) -> None:
 
 def test_plan_feature_levels() -> None:
     assert PLAN_FEATURE.menu == "workstation"
-    assert PLAN_FEATURE.applies_to == (Role.GENERAL_MANAGER, Role.SUPERVISOR)
+    assert PLAN_FEATURE.applies_to == (Role.GENERAL_MANAGER, Role.SUPERVISOR, Role.STAFF)
     assert PLAN_FEATURE.level_map == {
         "off": frozenset(),
         "view": {"production_plan.view"},
@@ -88,14 +88,6 @@ def test_plan_feature_levels() -> None:
     assert registry.DEFAULT_PERMISSIONS[Role.GENERAL_MANAGER] >= PLAN_CODES
     assert not PLAN_CODES & registry.DEFAULT_PERMISSIONS[Role.SUPERVISOR]
     assert not PLAN_CODES & registry.DEFAULT_PERMISSIONS[Role.STAFF]
-
-
-async def test_plan_feature_is_not_for_staff(client, gm, make_user) -> None:
-    staff = await make_user(Role.STAFF)
-    r = await client.put(
-        f"/users/{staff.id}/features/production_plan", json={"level": "view"}, headers=auth(gm)
-    )
-    assert_error(r, 422, "FEATURE_NOT_APPLICABLE")
 
 
 async def test_supervisor_levels(client, gm, make_user, api, supplier, plans) -> None:
