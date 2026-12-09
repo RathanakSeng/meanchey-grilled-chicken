@@ -20,7 +20,7 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, delete, false, func, or_, select, true
+from sqlalchemy import and_, delete, false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,6 +82,7 @@ from app.schemas.attendance import (
     SummaryDayShift,
     SummaryEmployee,
     SummaryKpis,
+    SummaryMonth,
     SummaryOut,
     SummaryPeriod,
     SummaryShift,
@@ -666,26 +667,15 @@ async def day_view(
     viewer: User,
     day: date | None,
     workplace_id: uuid.UUID | None = None,
-    *,
-    only: set[uuid.UUID] | None = None,
-    include_self: bool = False,
 ) -> DayOut:
     """KPIs per shift and per workplace, one row per employee in scope. Each row is evaluated
     with its workplace's schedule: the workplace of that day's records when there are some (they
-    keep it), else the employee's current one.
-
-    The dashboard's Today strip narrows it: `only` keeps those employees (already in scope),
-    `include_self` adds a tracked viewer's own row (a supervisor). The day view uses neither."""
+    keep it), else the employee's current one."""
     now = clock.now()
     zone = tz()
     day = day or win.work_date(now, zone)
     roles = _scope_roles(viewer)
-    in_scope = (
-        or_(User.role.in_(roles), User.id == viewer.id)
-        if include_self and viewer.role in TRACKED_ROLES
-        else User.role.in_(roles)
-    )
-    narrowed = User.id.in_(only) if only is not None else true()
+    in_scope = User.role.in_(roles)
     day_end = win.local(day + timedelta(days=1), win.DAY_START, zone)
 
     all_workplaces = {
@@ -710,7 +700,7 @@ async def day_view(
         await session.scalars(
             select(AttendanceRecord)
             .join(User, User.id == AttendanceRecord.user_id)
-            .where(AttendanceRecord.work_date == day, in_scope, narrowed)
+            .where(AttendanceRecord.work_date == day, in_scope)
         )
     )
     with_records = {r.user_id for r in records}
@@ -718,7 +708,6 @@ async def day_view(
         await session.scalars(
             select(User).where(
                 in_scope,
-                narrowed,
                 or_(
                     and_(User.is_active, User.created_at < day_end),
                     User.id.in_(with_records) if with_records else false(),
@@ -1500,7 +1489,30 @@ async def _summary(
 
     offs = data.offs(user)
     # Days off and days inside an untracked period (kept records show, but don't count).
-    k = summ.kpis(data.counted(user), codes)
+    counted = data.counted(user)
+    k = summ.kpis(counted, codes)
+    months = None
+    if p.month is None:
+        # Per month from the same counted records: each equals that month's own summary (a
+        # record's day off is decided per day, the same in either period).
+        by_month: dict[int, list[AttendanceRecord]] = {}
+        for r in counted:
+            by_month.setdefault(r.work_date.month, []).append(r)
+        months = []
+        for m in range(1, p.end.month + 1):
+            mk = summ.kpis(by_month.get(m, []), codes)
+            expected = mk.present.total_shifts + mk.absent.total_shifts
+            months.append(
+                SummaryMonth(
+                    month=m,
+                    expected=expected,
+                    attended=mk.present.total_shifts,
+                    attendance_rate=summ.rate(mk.present.total_shifts, expected),
+                    late_count=mk.late.count,
+                    late_minutes=mk.late.minutes,
+                    absent=mk.absent.total_shifts,
+                )
+            )
     refs = await user_refs(session, {r.corrected_by for r in records})
     days: list[SummaryDay] = []
     day = p.end
@@ -1566,6 +1578,7 @@ async def _summary(
             forgot_checkout=k.forgot_checkout,
         ),
         days=days,
+        months=months,
         request=request_brief,
         request_eligibility=eligibility,
         month_locked=locked,

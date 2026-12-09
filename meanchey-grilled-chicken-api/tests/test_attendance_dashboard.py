@@ -1,7 +1,7 @@
 """The attendance dashboard (`GET /attendance/dashboard`): one source of truth with My
 attendance, what counts as expected (holidays, own schedules, start dates, untracked periods,
-the absent cutoff), the business time zone, scope, filters, the sections' math and range
-validation."""
+the absent cutoff), the business time zone, scope, filters, the KPIs and the previous period,
+the heatmap and who is behind each cell, early leave, and range validation."""
 
 from datetime import UTC, date, datetime
 
@@ -14,11 +14,10 @@ from app.models import (
     AttendanceEmployeeOverride,
     AttendanceHoliday,
     AttendanceUntrackedPeriod,
-    AuditLog,
     Role,
     User,
 )
-from app.services.attendance_dashboard_service import bucket_of
+from app.services.attendance_dashboard_service import previous_period
 from tests.conftest import assert_error, at, auth, position
 from tests.test_attendance_summary import _record
 
@@ -127,30 +126,19 @@ async def test_kpis_and_sections(client, session, clock, team, make_user) -> Non
     assert k["attendance_rate"] == 62.5
     assert (k["late"], k["late_minutes"], k["avg_late_minutes"]) == (3, 65, 21.7)
     assert k["lateness_rate"] == 60.0
-    assert (k["forgot"], k["forgot_checkout_rate"]) == (1, 20.0)
-    # Absent: morning 300 + afternoon 120 × 2; scheduled: 5 mornings + 3 afternoons.
-    assert (k["absent_minutes"], k["scheduled_minutes"]) == (540, 5 * 300 + 3 * 120)
-    assert k["absence_rate"] == round(540 * 100 / 1860, 1)
     assert k["balance_minutes"] == k["extra_minutes"] - k["missing_minutes"]
     assert body["period"] == {
         "start": "2026-10-01",
         "end": "2026-10-31",
         "days": 31,
-        "bucket": "day",
         "today": "2026-10-13",
     }
-    # Daily buckets up to today; 1 Oct: 2 expected, 2 attended, 1 late.
-    trend = {p["start"]: p for p in body["trend"]}
-    assert len(trend) == 13
-    assert (trend["2026-10-01"]["attendance_rate"], trend["2026-10-01"]["lateness_rate"]) == (
-        100.0,
-        50.0,
-    )
-    assert trend["2026-10-03"]["attendance_rate"] is None
     heat = {(c["weekday"], c["shift_code"]): c for c in body["heatmap"]}
     assert len(heat) == 14
     # Mondays (5 and 12 Oct), morning: 2 late.
-    assert heat[(1, "morning")] == {
+    monday = dict(heat[(1, "morning")])
+    assert [e["user"]["full_name"] for e in monday.pop("employees")] == ["Bopha"]
+    assert monday == {
         "weekday": 1,
         "shift_code": "morning",
         "expected": 2,
@@ -158,24 +146,7 @@ async def test_kpis_and_sections(client, session, clock, team, make_user) -> Non
         "absent": 0,
         "rate": 100.0,
     }
-    buckets = {b["key"]: b["count"] for b in body["lateness_buckets"]}
-    assert buckets == {"1-5": 0, "6-15": 2, "16-30": 0, "31-44": 1, "45+": 0}
-    roles = {g["role"]: g for g in body["by_role"]}
-    assert (roles["staff"]["expected"], roles["supervisor"]["expected"]) == (6, 2)
-    assert [w["name"] for w in body["by_workplace"]] == ["Mean Chey"]
-    assert body["data_quality"]["corrections"] == 1
     assert [e["user"]["full_name"] for e in body["employees"]] == ["Sok", "Arun", "Bopha"]
-
-
-async def test_weekly_trend(client, session, clock, team, make_user) -> None:
-    clock("16:00")
-    gm = await _gm(session, make_user)
-    body = await _dash(client, gm, from_="2026-08-01", to="2026-10-31")
-    assert body["period"]["bucket"] == "week"
-    starts = [p["start"] for p in body["trend"]]
-    # Clipped to `from` (a Saturday), then Mondays up to this week.
-    assert starts[0] == "2026-08-01" and starts[1] == "2026-08-03"
-    assert starts[-1] == "2026-10-12" and body["trend"][-1]["end"] == "2026-10-13"
 
 
 # --- What counts as expected ---------------------------------------------------------------------
@@ -242,16 +213,10 @@ async def test_absent_cutoff(client, session, clock, workplace, make_user) -> No
     await _tick(at("07:30"))
     body = await _dash(client, gm, from_="2026-10-13", to="2026-10-13")
     assert body["kpis"]["expected"] == 0 and _row(body, staff)["expected"] == 0
-    morning = body["today"]["shifts"][0]
-    assert (morning["code"], morning["status"]) == ("morning", "open")
-    assert (morning["expected"], morning["not_yet"], morning["absent"]) == (1, 1, 0)
     clock("07:46")
     await _tick(at("07:46"))
     body = await _dash(client, gm, from_="2026-10-13", to="2026-10-13")
     assert (body["kpis"]["expected"], body["kpis"]["absent"]) == (1, 1)
-    morning = body["today"]["shifts"][0]
-    assert (morning["status"], morning["absent"], morning["not_yet"]) == ("in_progress", 1, 0)
-    assert body["today"]["shifts"][1]["status"] == "upcoming"
 
 
 async def test_business_timezone(client, session, clock, workplace, make_user) -> None:
@@ -302,34 +267,17 @@ async def test_employee_filter_narrows_everything(client, session, clock, team, 
     clock("16:00")
     a, b, _ = team
     gm = await _gm(session, make_user)
-    session.add(
-        AuditLog(
-            action="attendance.attempt_refused",
-            actor_id=a.id,
-            target_user_id=a.id,
-            details={"action": "check_in", "code": "ATTENDANCE_TOO_FAR", "shift": "morning"},
-            created_at=at("07:05", "2026-10-02"),
-        )
-    )
-    await session.commit()
     body = await _dash(client, gm, from_="2026-10-01", to="2026-10-31", employee_ids=[str(b.id)])
     assert [e["user"]["full_name"] for e in body["employees"]] == ["Bopha"]
     assert (body["kpis"]["expected"], body["kpis"]["late"]) == (3, 2)
-    assert sum(p["expected"] for p in body["trend"]) == 3
     assert sum(c["expected"] for c in body["heatmap"]) == 3
-    assert sum(x["count"] for x in body["lateness_buckets"]) == 2
-    assert [g["role"] for g in body["by_role"]] == ["staff"]
-    assert body["by_workplace"][0]["employees"] == 1
-    assert body["data_quality"]["corrections"] == 1
-    assert body["data_quality"]["refused_check_ins"]["total"] == 0
-    assert all(s["expected"] == 1 for s in body["today"]["shifts"])
+    assert {e["user"]["full_name"] for c in body["heatmap"] for e in c["employees"]} == {"Bopha"}
     # The options still list everyone in scope (the UI narrows them by workplace and role).
     assert len(body["employee_options"]) == 3
     both = await _dash(
         client, gm, from_="2026-10-01", to="2026-10-31", employee_ids=[str(a.id), str(b.id)]
     )
     assert both["kpis"]["expected"] == 6
-    assert both["data_quality"]["refused_check_ins"]["too_far"] == 1
 
 
 async def test_role_and_shift_filters(client, session, clock, team, make_user) -> None:
@@ -340,38 +288,116 @@ async def test_role_and_shift_filters(client, session, clock, team, make_user) -
     morning = await _dash(client, gm, from_="2026-10-01", to="2026-10-31", shift="morning")
     assert morning["kpis"]["expected"] == 5
     assert {c["shift_code"] for c in morning["heatmap"]} == {"morning"}
-    assert [s["code"] for s in morning["today"]["shifts"]] == ["morning"]
 
 
 # --- Sections ------------------------------------------------------------------------------------
 
 
+async def test_removed_sections(client, session, clock, team, make_user) -> None:
+    clock("16:00")
+    body = await _dash(client, await _gm(session, make_user))
+    assert set(body) == {
+        "timezone", "server_time", "period", "kpis", "previous", "heatmap", "employees",
+        "shifts", "workplace_options", "employee_options",
+    }  # fmt: skip
+    for gone in ("absence_rate", "absent_minutes", "scheduled_minutes", "forgot",
+                 "forgot_checkout_rate"):  # fmt: skip
+        assert gone not in body["kpis"]
+    assert "forgot" in body["employees"][0] and "early_leave" in body["employees"][0]
+
+
 @pytest.mark.parametrize(
-    ("minutes", "key"),
-    [(1, "1-5"), (5, "1-5"), (6, "6-15"), (15, "6-15"), (16, "16-30"), (30, "16-30"),
-     (31, "31-44"), (44, "31-44"), (45, "45+")],
-    ids=["1", "5", "6", "15", "16", "30", "31", "44", "45"],
+    ("start", "end", "prev"),
+    [("2026-10-01", "2026-10-31", ("2026-09-01", "2026-09-30")),
+     ("2026-03-01", "2026-03-31", ("2026-02-01", "2026-02-28")),
+     ("2026-01-01", "2026-01-31", ("2025-12-01", "2025-12-31")),
+     ("2026-08-01", "2026-10-31", ("2026-05-01", "2026-07-31")),
+     ("2026-10-12", "2026-10-18", ("2026-10-05", "2026-10-11")),
+     ("2026-10-02", "2026-10-06", ("2026-09-27", "2026-10-01")),
+     ("2026-10-13", "2026-10-13", ("2026-10-12", "2026-10-12"))],
+    ids=["month", "feb", "jan", "3-months", "week", "custom", "one-day"],
 )  # fmt: skip
-def test_lateness_bucket(minutes, key) -> None:
-    assert bucket_of(minutes) == key
+def test_previous_period(start, end, prev) -> None:
+    got = previous_period(date.fromisoformat(start), date.fromisoformat(end))
+    assert tuple(d.isoformat() for d in got) == prev
 
 
-async def test_lateness_buckets_from_records(client, session, clock, workplace, make_user) -> None:
+PREVIOUS = {
+    # (from, to) → the previous period's (expected, attended, late)
+    "month": ("2026-10-01", "2026-10-31", (2, 2, 1)),
+    "week": ("2026-10-12", "2026-10-18", (4, 2, 1)),
+    "custom": ("2026-10-02", "2026-10-06", (3, 3, 1)),
+}
+
+
+@pytest.mark.parametrize("key", list(PREVIOUS), ids=list(PREVIOUS))
+async def test_previous_kpis(client, session, clock, workplace, team, make_user, key) -> None:
+    """`previous` is the dashboard of the period just before, with the same filters; Zin starts
+    on 21 Sep (part-way through September) and counts from then."""
+    clock("16:00")
+    gm = await _gm(session, make_user)
+    zin = await _named(session, make_user, Role.STAFF, "Zin")
+    await session.execute(
+        update(User).where(User.id == zin.id).values(attendance_start_date=date(2026, 9, 21))
+    )
+    session.add(
+        _record(zin, workplace, "2026-09-22", "morning", "late", check_in="07:10",
+                late_minutes=10, check_out="12:00")
+    )  # fmt: skip
+    await session.commit()
+    start, end, (expected, attended, late) = PREVIOUS[key]
+    body = await _dash(client, gm, from_=start, to=end)
+    prev = body["previous"]
+    k = prev["kpis"]
+    assert (k["expected"], k["attended"], k["late"]) == (expected, attended, late)
+    # The same as asking for that period directly.
+    direct = await _dash(client, gm, from_=prev["start"], to=prev["end"])
+    assert k == direct["kpis"]
+    # Filters apply to it too.
+    only = await _dash(client, gm, from_=start, to=end, employee_ids=[str(zin.id)])
+    assert only["previous"]["kpis"]["expected"] == (1 if key == "month" else 0)
+
+
+async def test_heat_employees(client, session, clock, team, make_user) -> None:
+    """Each cell lists who was late or absent there; they add up to the cell, and a supervisor
+    sees only their scope."""
+    clock("16:00")
+    gm = await _gm(session, make_user)
+    sup = await _named(session, make_user, Role.SUPERVISOR, "Vibol", perms=["attendance.view"])
+    for viewer, hidden in ((gm, set()), (sup, {"Sok"})):
+        body = await _dash(client, viewer, from_="2026-10-01", to="2026-10-31")
+        names = set()
+        for c in body["heatmap"]:
+            assert sum(e["late"] for e in c["employees"]) == c["late"]
+            assert sum(e["absent"] for e in c["employees"]) == c["absent"]
+            assert all(e["late"] + e["absent"] > 0 for e in c["employees"])
+            names |= {e["user"]["full_name"] for e in c["employees"]}
+        assert names == {"Arun", "Bopha", "Sok"} - hidden
+    heat = {(c["weekday"], c["shift_code"]): c for c in body["heatmap"]}
+    # Monday afternoon (5 Oct): Bopha absent.
+    who = heat[(1, "afternoon")]["employees"]
+    assert [(e["user"]["full_name"], e["late"], e["absent"]) for e in who] == [("Bopha", 0, 1)]
+
+
+async def test_early_leave(client, session, clock, workplace, make_user) -> None:
+    """A check-out (by correction) before the scheduled end counts as early leave and in the
+    score; a check-out at or after the end doesn't."""
     clock("16:00")
     gm = await _gm(session, make_user)
     staff = await _named(session, make_user, Role.STAFF, "Dara")
     session.add_all(
         [
-            _record(staff, workplace, f"2026-10-{i + 1:02d}", "morning", "late",
-                    check_in=f"07:{m:02d}", late_minutes=m)
-            for i, m in enumerate((5, 6, 15, 16, 30, 31, 44))
+            _record(staff, workplace, "2026-10-01", "morning", "present", check_out="11:20",
+                    corrected=True, correction_reason="Sick", source="correction"),
+            _record(staff, workplace, "2026-10-02", "morning", "present", check_out="12:00"),
+            _record(staff, workplace, "2026-10-05", "morning", "present",
+                    checkout="forgot_checkout"),
         ]
     )  # fmt: skip
     await session.commit()
-    body = await _dash(client, gm, from_="2026-10-01", to="2026-10-31")
-    assert {b["key"]: b["count"] for b in body["lateness_buckets"]} == {
-        "1-5": 1, "6-15": 2, "16-30": 2, "31-44": 2, "45+": 0,
-    }  # fmt: skip
+    row = _row(await _dash(client, gm, from_="2026-10-01", to="2026-10-31"), staff)
+    assert (row["early_leave"], row["forgot"], row["score"]) == (1, 1, 2)
+    assert row["needs_attention"]
 
 
 async def test_needs_attention(client, session, clock, workplace, make_user) -> None:
@@ -395,41 +421,6 @@ async def test_needs_attention(client, session, clock, workplace, make_user) -> 
         employee_ids=[str(staff[0].id), str(staff[1].id)],
     )  # fmt: skip
     assert [e["needs_attention"] for e in few["employees"]] == [False, True]
-
-
-async def test_refused_check_ins(client, session, clock, workplace, make_user) -> None:
-    """Refused attempts are the audit entries `attendance.attempt_refused` (no extra table)."""
-    staff = await _named(session, make_user, Role.STAFF, "Dara")
-    gm = await _gm(session, make_user)
-    clock("06:50")
-    r = await client.post("/attendance/check-in", json=position(500), headers=auth(staff))
-    assert_error(r, 422, "ATTENDANCE_TOO_FAR")
-    clock("05:00")
-    r = await client.post("/attendance/check-in", json=position(), headers=auth(staff))
-    assert_error(r, 409, "ATTENDANCE_TOO_EARLY")
-    # Audit times are the real clock's: move them onto the test's day.
-    await session.execute(
-        update(AuditLog)
-        .where(AuditLog.action == "attendance.attempt_refused")
-        .values(created_at=at("06:50"))
-    )
-    session.add(  # refused for accuracy before migration 0027
-        AuditLog(
-            action="attendance.attempt_refused",
-            target_user_id=staff.id,
-            details={"action": "check_in", "code": "ATTENDANCE_LOCATION_INACCURATE"},
-            created_at=at("06:45", "2026-10-02"),
-        )
-    )
-    await session.commit()
-    clock("16:00")
-    body = await _dash(client, gm)
-    assert body["data_quality"]["refused_check_ins"] == {
-        "too_far": 1,
-        "poor_gps": 1,
-        "other": 1,
-        "total": 3,
-    }
 
 
 # --- Validation ----------------------------------------------------------------------------------

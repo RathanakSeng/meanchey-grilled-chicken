@@ -714,6 +714,18 @@ class SummaryDay(BaseModel):
     not_tracked: bool = False
 
 
+class SummaryMonth(BaseModel):
+    """A month of a whole-year summary: the same figures as that month's own summary."""
+
+    month: int  # 1–12
+    expected: int  # recorded shifts that count (attended + absent)
+    attended: int
+    attendance_rate: float | None  # attended / expected, one decimal; null without shifts
+    late_count: int
+    late_minutes: int
+    absent: int
+
+
 class SummaryOut(BaseModel):
     timezone: str
     period: SummaryPeriod
@@ -721,6 +733,8 @@ class SummaryOut(BaseModel):
     shifts: list[SummaryShift]
     kpis: SummaryKpis
     days: list[SummaryDay]  # newest first
+    # Whole-year periods only: January → the last month listed (no future months).
+    months: list[SummaryMonth] | None = None
     # Monthly periods only: the month's request (if any), its eligibility (`eligible`,
     # `not_needed`, `window_not_open`, `window_closed`), and whether a pending / approved request
     # locks the month's records.

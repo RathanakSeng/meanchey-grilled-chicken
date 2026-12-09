@@ -139,8 +139,8 @@ async def me_summary(
     user: CurrentUser, session: SessionDep, year: Year = None, month: Month = None
 ) -> SummaryOut:
     """Tracked employees: KPIs and one row per day (period start → today, newest first) for a
-    month, or the whole year without `month`; default the current month. Future periods →
-    VALIDATION_ERROR."""
+    month, or the whole year without `month` (then also `months`: per-month figures up to this
+    month); default the current month. Future periods → VALIDATION_ERROR."""
     return await svc.my_summary(session, user, year, month)
 
 
@@ -209,11 +209,11 @@ async def dashboard(
     shift: Literal["morning", "afternoon"] | None = None,
     employee_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> DashboardOut:
-    """KPIs, today's shifts, trend, weekday × shift heatmap, lateness buckets, per workplace /
-    role, one row per employee and data quality, for `from`–`to` (inclusive, at most 366 days;
-    default this month) in the viewer's scope. Every employee row equals their My attendance
-    KPIs for the same period. `employee_ids` (repeat it) outside the scope → 403
-    FORBIDDEN_SCOPE."""
+    """KPIs and the previous period's (same length, just before), the weekday × shift heatmap
+    (with who was late / absent in each cell) and one row per employee, for `from`–`to`
+    (inclusive, at most 366 days; default this month) in the viewer's scope. Every employee row
+    equals their My attendance KPIs for the same period. `employee_ids` (repeat it) outside the
+    scope → 403 FORBIDDEN_SCOPE."""
     return await dsv.dashboard(
         session,
         actor,

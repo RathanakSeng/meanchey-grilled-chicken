@@ -1703,6 +1703,8 @@ Every figure comes from the records (their snapshot times and stored minutes, co
 
 Response: `timezone`, `period` (`year`, `month` or null, `start`, `end` = the last day listed, at most today), `employee` (`user` `UserRef`, `role`, `position`, `is_active`, `workplace`, `since` = the attendance start date, for accounts from before it the creation date), `shifts` (code and names, from the employee's workplace), `kpis`, and `days`: **newest first**, one per date from the period start (or the `since` date, if later; **days before the start date are omitted**) to **today** (no future dates; a past period in full), each with `not_tracked` (true inside an untracked period: shown as "Not tracked", its kept records are listed but **excluded from the KPIs**), `day_off` (null, or why it isn't tracked: at the workplace of that day's records, else the employee's current one) and per shift `{code, status: present | late | absent | none, record}` (`none`: no record yet; the record carries the times, the late / early / overtime minutes, `checkout_status` and the correction).
 
+**Whole year: `months`.** For a year period the response also has `months`: one entry per month from January to the last month listed (no future months), each `{month, expected, attended, attendance_rate, late_count, late_minutes, absent}`. They come from the **same counted records** (`attendance_kpi_service`, then `summary.kpis` per month), so a month's entry equals that month's own summary: `expected` = present + absent shifts, `attendance_rate` = attended ÷ expected with one decimal (null without shifts). Months before the start date have zeros (the UI shows them empty). For a month period `months` is null. The UI's day strip needs nothing more: each day already has `day_off`, `not_tracked` and per shift the record (`status`, `late_minutes`, `checkout_status`, `check_out_at` and `scheduled_end`, from which a check-out before the end, "left early", follows).
+
 **Requests in the summary:** for a monthly period the summary also has `request` (the month's request or null: `id`, `status`, `type`, requested and approved splits, `approved_with_changes`, `review_comment`, `reject_reason`, `submitted_at`, `reviewed_by` (`UserRef`), `reviewed_at`), `request_eligibility` (`eligible` \| `not_needed` \| `window_not_open` \| `window_closed`) and `month_locked` (a pending or approved request). A whole year has `request = null`, `request_eligibility = null`, `month_locked = false`.
 
 ### 22.10 Endpoints
@@ -1894,13 +1896,13 @@ General managers holding **Attendance alerts** (`attendance.checkin_alerts`, §2
 
 ### 22.18 Attendance dashboard
 
-**Attendance → Dashboard** (`GET /attendance/dashboard`, `attendance.view`) shows how attendance went over a period for everyone in the viewer's scope. It has KPIs, today's shifts live, a trend, a weekday × shift heatmap, how late people were, breakdowns per workplace and role, one row per employee (the UI exports these to Excel) and data quality.
+**Attendance → Dashboard** (`GET /attendance/dashboard`, `attendance.view`) shows how a period went for everyone in the viewer's scope and who needs a talk: KPIs with the previous period's, a weekday × shift heatmap with who is behind each cell, and one row per employee (the UI exports these to Excel). What's happening right now is on Today (§22.10's day view), not here.
 
 **One source of truth.** Each employee's figures are **exactly their My attendance figures** (§22.9) for the same period:
 
 - The same records count. `app/services/attendance_kpi_service.py` (`load_period`) excludes days off at the workplace of that day's records (holidays, weekdays, the employee's own schedule and holiday exceptions) and untracked periods.
 - The same `summary.kpis` sums them, and My attendance uses the same service.
-- Every other section only adds up those records.
+- The KPIs, the previous period and the heatmap only add up those records.
 
 **Expected** = the recorded shifts that count (attended + absent). A shift counts once its outcome is known: a check-in, or the automatic absent the scheduler writes at the cutoff (start + absent after, §22.6). These never count:
 
@@ -1918,65 +1920,49 @@ Day boundaries follow the business time zone (`BUSINESS_TIMEZONE`): a check-in a
 - `shift`: `morning` | `afternoon` (only that shift's records).
 - `employee_ids`: repeat it for several.
 
-Every filter narrows **every section**.
+Every filter narrows **every section**, the previous period included.
 
-**Metrics.** Rates are percentages with one decimal, null when the denominator is 0.
+**`kpis`.** Rates are percentages with one decimal, null when the denominator is 0.
 
 | Figure | Definition |
 |---|---|
-| `attendance_rate` | attended ÷ expected (`attended` = present + late records, `expected` = attended + absent) |
-| `absence_rate` | absent minutes ÷ scheduled minutes (`absent_minutes`, `scheduled_minutes`: from the records' snapshot times) |
-| `lateness_rate` | late check-ins ÷ check-ins (`late`, `attended`); also `late_minutes`, and `avg_late_minutes` over the late check-ins only |
-| `forgot_checkout_rate` | records marked forgot check-out (the window closed, §22.6) ÷ attended (`forgot`) |
+| `expected`, `attended`, `attendance_rate` | attended ÷ expected (`attended` = present + late records, `expected` = attended + absent); also `absent` |
+| `late`, `late_minutes`, `avg_late_minutes`, `lateness_rate` | late check-ins, their minutes, the average over the late ones, late ÷ check-ins |
 | hours balance | `extra_minutes` − `missing_minutes` = `balance_minutes` (§22.9) |
 | `requests` | requests (§22.15) of the listed employees **submitted in the period**, by status: `pending`, `approved`, `rejected` |
 
-**Response sections:**
+**`previous`** = `{start, end, kpis}`: the same KPIs for the period of the same length **just before**, with the same filters, listing rule and calculation:
 
-- **`kpis`** (above) and **`period`** (`start`, `end`, `days`, `bucket`, `today`).
-- **`today`** ignores `from` / `to`; the other filters apply. It is the day view (§22.10) for today, narrowed to the same employees. Times are the filtered workplace's, else the default's. Per shift:
-  - `status`: `upcoming` before the check-in window, `open` while it is open, `in_progress` until the check-out window closes, then `ended`;
-  - `expected`, `checked_in` (present + late), `late`, `absent`;
-  - `not_yet`: no record while the check-in window is still open;
-  - `no_record`: past the cutoff, not yet written by the scheduler.
-- **`trend`**: one point per day up to today. Over **62 days**, one point per week (Monday to Sunday, clipped to the period). Each point: `expected`, `attended`, `late`, `attendance_rate`, `lateness_rate`.
-- **`heatmap`**: weekday (ISO, Monday = 1) × shift, each cell with `expected`, `late`, `absent` and `rate` = (late + absent) ÷ expected.
-- **`lateness_buckets`**: late check-ins by `late_minutes`, in `1-5`, `6-15`, `16-30`, `31-44` and `45+`. The `45+` bucket only fills at a workplace whose absent cutoff is later than 45 minutes, or through a correction.
-- **`by_workplace`** (by the employees' current workplace) and **`by_role`**: `employees`, `expected`, `attended`, `late`, `absent`, `attendance_rate`.
-- **`employees`**: one row per listed employee, supervisors first, then by name. Listed are the active employees whose account and attendance start exist by the end of the period, plus anyone with records in it. Each row has:
-  - `user` (`UserRef`), `role`, `workplace`;
-  - `expected`, `attended`, `late_count`, `late_minutes`, `absent`, `forgot`;
-  - `extra_minutes`, `missing_minutes`, `balance_minutes`, `attendance_rate`;
-  - `pending_requests` and `latest_request_status` (requests submitted in the period);
-  - `score` = absent × 2 + late_count + forgot;
-  - **`needs_attention`**: true for the **top 5** scores (ties broken by name), never for a score of 0.
-- **`data_quality`**:
-  - `corrections`: corrected records in the period;
-  - `refused_check_ins` by reason:
-    - `too_far` (`ATTENDANCE_TOO_FAR`);
-    - `poor_gps` (`ATTENDANCE_LOCATION_INACCURATE`, refused until migration 0027, so only older attempts have it);
-    - `other` (outside the windows, duplicates, a day off…);
-    - `total`.
+- whole months (`from` on the 1st, `to` on a month's last day) → the same number of months before (October → September, a quarter → the quarter before);
+- anything else (a week, a custom range) → the same number of days ending the day before `from` (Mon 12 – Sun 18 Oct → Mon 5 – Sun 11 Oct).
 
-  Refused attempts were already stored as the `attendance.attempt_refused` audit entries (§22.4: action, code, shift, distance, accuracy), so **no new table** was needed. Their workplace is the employee's current one.
-- **Options for the filters:**
-  - `shifts`: codes and names from the default workplace;
-  - `workplace_options`: active workplaces;
-  - `employee_options`: everyone in scope who could be listed, with `role` and `workplace_id`. The UI narrows them by the workplace and role filters.
+An employee who started part-way through the previous period counts from their start date, untracked periods and days off are left out, as in any period. The UI shows the change (▲ / ▼ *vs Nov*).
+
+**`heatmap`**: weekday (ISO, Monday = 1) × shift, each cell with `expected`, `late`, `absent`, `rate` = (late + absent) ÷ expected and **`employees`**: who was late or absent in that cell, `[{user (UserRef), late, absent}]`, most first (then by name). Their counts add up to the cell's; they are in the viewer's scope like everything else.
+
+**`employees`**: one row per listed employee, supervisors first, then by name. Listed are the active employees whose account and attendance start exist by the end of the period, plus anyone with records in it. Each row has:
+
+- `user` (`UserRef`), `role`, `workplace`;
+- `expected`, `attended`, `late_count`, `late_minutes`, `absent`, `forgot` (forgot check-out), **`early_leave`**: checked-out shifts whose check-out is before the scheduled end (whole minutes; check-out opens at the end, so only a correction makes one; `summary.left_early_minutes`);
+- `extra_minutes`, `missing_minutes`, `balance_minutes`, `attendance_rate`;
+- `pending_requests` and `latest_request_status` (requests submitted in the period);
+- `score` = absent × 2 + late_count + forgot + early_leave;
+- **`needs_attention`**: true for the **top 5** scores (ties broken by name), never for a score of 0.
+
+**Also:** `period` (`start`, `end`, `days`, `today`), `timezone`, `server_time`, and the filters' options: `shifts` (codes and names from the default workplace), `workplace_options` (active workplaces), `employee_options` (everyone in scope who could be listed, with `role` and `workplace_id`; the UI narrows them by the workplace and role filters).
 
 **Access:** `attendance.view` with its scope. No new permission.
 
 - The general manager and the superadmin see staff and supervisors.
 - A supervisor given Attendance sees staff **and their own row**.
 - Staff get `403 MISSING_PERMISSION`.
-- The superadmin and general managers are never tracked, so they are never listed or counted.
+- The superadmin and general managers are never tracked, so they are never listed, counted or in a heatmap cell.
 - An `employee_ids` entry outside the scope (another supervisor, the superadmin, an unknown id) → `403 FORBIDDEN_SCOPE`. Nothing is dropped silently.
 - User references are `UserRef`s; the route is in the redaction and superset sweeps.
 
-**Export:** the UI builds the Excel file from the employee rows on screen (UI FEATURES §7.8). The API has no export route.
+**Export:** the UI builds the Excel file from the employee rows on screen with every detail column (UI FEATURES §7.8). The API has no export route.
 
 **Performance:**
 
-- A fixed number of queries per request (users, records, workplaces, versions, holidays, overrides, exceptions, requests, refused attempts, today's day view), never one per employee or per day.
-- About 0.2 s for 15 employees over a month in the tests.
-- No new indexes: the existing ones cover it (`uq_attendance_records_shift (user_id, work_date, shift_code)`; `audit_logs` on `action`, `target_user_id` and `created_at`; the `attendance_requests` unique key on `(user_id, year, month)`).
+- A fixed number of queries per request: the users, then records, workplaces, versions, holidays, overrides, exceptions and requests once for the period and once for the previous one. Never one per employee or per day.
+- No new indexes: the existing ones cover it (`uq_attendance_records_shift (user_id, work_date, shift_code)`, the `attendance_requests` unique key on `(user_id, year, month)`).

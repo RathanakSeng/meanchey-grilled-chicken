@@ -3,20 +3,24 @@ import { useTranslation } from 'react-i18next'
 import { addDays } from '../scheduling/shared'
 
 /** The dashboard's period presets; `custom` reads ?from&to. */
-export type Preset = 'today' | 'week' | 'month' | 'custom'
+export type Preset = 'month' | 'last_month' | 'week' | 'custom'
+
+function monthRange(first: string): [string, string] {
+  const next = new Date(`${first}T00:00:00Z`)
+  next.setUTCMonth(next.getUTCMonth() + 1)
+  return [first, addDays(next.toISOString().slice(0, 10), -1)]
+}
 
 /** [from, to] of a preset (dates as YYYY-MM-DD in the business time zone). */
 export function presetRange(preset: Exclude<Preset, 'custom'>, today: string): [string, string] {
-  if (preset === 'today') return [today, today]
   if (preset === 'week') {
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay() || 7 // Monday = 1 … Sunday = 7
     const monday = addDays(today, 1 - weekday)
     return [monday, addDays(monday, 6)]
   }
   const first = `${today.slice(0, 8)}01`
-  const next = new Date(`${first}T00:00:00Z`)
-  next.setUTCMonth(next.getUTCMonth() + 1)
-  return [first, addDays(next.toISOString().slice(0, 10), -1)]
+  if (preset === 'last_month') return monthRange(`${addDays(first, -1).slice(0, 8)}01`)
+  return monthRange(first)
 }
 
 /** Days in [from, to], inclusive. */

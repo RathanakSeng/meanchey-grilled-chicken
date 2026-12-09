@@ -103,8 +103,8 @@ Home                      everyone
 ├── Attendance            staff, supervisors, attendance.view / .scheduling   /attendance
 │   ├── (check screen)    staff, supervisors /attendance/check
 │   ├── My attendance     staff, supervisors /attendance/me  (?year&month)
-│   ├── Dashboard         attendance.view   /attendance/dashboard  (?period&from&to&workplace&role&shift&employees)
-│   ├── Today             attendance.view   /attendance/today  (?date&workplace&status&role&q&shift)
+│   ├── Dashboard         attendance.view   /attendance/dashboard  (?period&from&to&workplace&employees&role&shift)
+│   ├── Today             attendance.view   /attendance/today  (?date&workplace&q&shift&status)
 │   ├── Scheduling        attendance.view or .scheduling   /attendance/scheduling (workplaces) → /:workplaceId  (?m)
 │   └── (employee)        attendance.view   /attendance/employees/:id  (?year&month; from Today)
 └── Settings              everyone          /settings
@@ -481,6 +481,10 @@ Tracked employees (it replaces *My day*, same address). From `GET /attendance/me
   | **តុល្យភាពម៉ោង / Hours balance** | signed *−6 h 45 min* (red below 0, green above, neutral at 0) | *Extra +1 h 20 min · Missing −8 h 05 min* |
 
   Small neutral chips under them, each hidden at 0: *Early check-in: 6 · 1 h*, *Overtime: 3 · 20 min*, *Forgot check-out: 2*. Durations are hours and minutes (*ម៉ោង / នាទី* in Khmer), never decimals. The API's definitions: present minutes = scheduled − late + early + overtime; missing = absent + late minutes; extra = early + overtime; balance = extra − missing.
+- **Trend** (one card under the cards and chips; it follows the period):
+  - **A month: day strip.** One column per day of the month, each with two cells (morning on top, afternoon below) coloured by status: **on time** green, **late** amber, **absent** red, **forgot check-out / left early** purple (a check-out before the shift's end, only possible through a correction), **day off / not tracked / before the start date** grey, a past shift without a record light grey, **future** days empty (dashed). A small amber bar above a day shows that day's late minutes (taller = more). A legend sits below. Tapping a date scrolls to its row in the table and highlights it for a moment; on phones only every seventh date is labelled (each day's cells stay tappable).
+  - **A whole year: monthly trend** (recharts, loaded only when a year is shown): the attendance rate per month as a green line (0–100 %) and the times late as amber bars, from the API's `months`, so a month's numbers equal opening that month. Months before the start date or in the future are empty. Tapping a month switches the period to it.
+  - Colours are the Tailwind theme's (`green` / `amber` / `red` / `violet` / `stone`); every label is in Khmer and English.
 - **Daily table**, newest first, from the period start (or the account's creation) to today:
   - desktop: **Date** | **Morning shift**: In · Out · Status | **Afternoon shift**: In · Out · Status;
   - **In:** the time plus a small red *+12* (late minutes) or green *−20 early*; **Out:** the time plus a green *+25* (overtime), or *Forgot check-out*; an absent shift shows *—* with the **Absent** badge; a shift without a record (yet) shows *—*;
@@ -493,18 +497,25 @@ Tracked employees (it replaces *My day*, same address). From `GET /attendance/me
 
 ### 7.4 An employee's attendance (`/attendance/employees/:id`, `attendance.view`)
 
-On **Today**, an employee's name opens their attendance: the same page (period, cards, chips, table) from `GET /attendance/users/{id}/summary`, with their name, role, position, workplace (and *Deactivated*) in the header and no check button. With `attendance.correct`, tapping a shift (a table cell or a phone row) opens the **Fix** sheet (§7.5) for that day and shift; saving refreshes the figures. Back goes to Today. Scope as on Today (a supervisor sees staff only); hidden accounts are *not found*.
+On **Today** and the **Dashboard**, an employee's name opens their attendance: the same page (period, cards, chips, **trend**, table) from `GET /attendance/users/{id}/summary`, with their name, role, position, workplace (and *Deactivated*) in the header and no check button. With `attendance.correct`, tapping a shift (a table cell, a phone row, or a cell of the day strip) opens the **Fix** sheet (§7.5) for that day and shift; tapping a date in the strip finds its row; saving refreshes the figures. Back goes to Today. Scope as on Today (a supervisor sees staff only); hidden accounts are *not found*.
 
 ### 7.5 Today (`/attendance/today`, `attendance.view`)
 
-- **Header:** the long date (*Wednesday, 14 October 2026 · Today*), a day switcher (‹ date picker ›, never after today), **Today** and **Export CSV** (the primary orange button): downloads the rows the filters show (employee, role, position, workplace, and per shift status, in, out; UTF-8 with BOM so Excel reads Khmer), named `attendance-YYYY-MM-DD.csv`.
-- **Filters** (one card): **Workplace** (shown when there is more than one), **Status** (present, late, absent, not yet, no record, forgot check-out), **Role**, a search box (name, position, Telegram username) and **Reset filters**; all in the address (`?date&workplace&status&role&q`). `?shift=morning|afternoon` (from a per-shift alert in the bell) narrows the status filter to that shift and shows a removable chip *"Morning shift only"*; **Reset filters** clears it too.
-- **Shift summary** (one card, a row per shift): name, phase badge, times, *N expected · M checked out* (and *forgot check-out*), a bar of on time / late / absent over the expected, *x of y attended*, and three **count chips** (on time, late, absent incl. no record) that apply that status filter when clicked (click again to clear; a zero is dashed). With a workplace chosen, its own shift times.
-- **Day off** (the chosen workplace's, else the default's): an amber notice *"Holiday: Pchum Ben at Mean Chey: nobody is expected today."*; the figures count nobody, rows show *Day off* (a kept corrected record still shows), and **By workplace** shows *Day off* instead of the counts for a workplace that's off.
-- **By workplace** (all workplaces, more than one): a table, a row per workplace with its own times per shift and the worst state as one chip (*1 absent*, else *1 late*, else *1 on time*) *of N*; clicking a row filters the page.
-- **Employees** (table on desktop, cards on phones): one row per employee in scope (a supervisor sees staff only), the name opening their attendance (§7.4), with their workplace when several are shown, per shift (judged by their own schedule at that workplace, §7.6 Employees) the status badge; a shift they don't work reads *Not their shift* and counts nowhere, and custom times show as *Sched 07:30–12:00 · Custom*; *In 07:12 · Out 12:03* (or *Forgot check-out*), the distance at check-in, and a **Corrected** marker (the reason as its tooltip). **Exceptions first:** employees with an absent or missing record, then late / forgot check-out, then not yet, then those on time. Each cell shows the status badge, the scheduled times, *In … · Out …* or *No check-in*, and the Fix / Add record link.
-- **Starts later** and **Not tracked** groups under the list (hidden when empty, filtered by the same role and search): employees whose attendance starts after that day (a badge with their start date, *from 20 Oct 2026*) and supervisors whose attendance is switched off. They are **not counted** in the figures or the expected total and are not rows of the list; only the name (opening their attendance, §7.4) and the role / position / workplace are shown.
-- With `attendance.correct`: **Fix** on each shift cell (or **Add record** where there is none) opens a sheet with the current values (*Now recorded*, the shift's times that day at the employee's workplace), **Came to work / Absent**, the check-in time (present or late follows from it), the check-out (**Out** + its time, **Forgot**, **Not yet**) and a **required reason**. Saving refreshes the day and today's state.
+One job: **who's here right now, and what needs fixing.** From `GET /attendance/day` (unchanged).
+
+1. **Header:** the long date (*Wednesday, 14 October 2026 · Today*), the day switcher (‹ date picker ›, never after today), **Today**, and a **⋯** menu holding **Export CSV** (the rows the filters show, in the list's order: employee, role, position, workplace, and per shift status, in, out; UTF-8 with BOM so Excel reads Khmer; `attendance-YYYY-MM-DD.csv`).
+2. **One count row per shift**, stacked: the name, times and phase badge, then *Checked in 9/12 · Late 2 · Absent 1 · Not yet 0* (absent includes past the cutoff without a record), and *Forgot check-out N* / *Left early N* only when above 0. **Each count is tappable:** it filters the list to that shift and status (`?shift=morning&status=late`); tapping it again clears it. With a workplace chosen, its own shift times. The shift under way today (check-in open, in progress, check-out open) is outlined.
+3. **Search** (name, position, Telegram username) and **Workplace** (only with more than one). While a count filter is on, a small chip *Morning shift · Late ×* clears it. All in the address (`?date&workplace&q&shift&status`); the bell's per-shift alerts open `?date&shift&status=absent|forgot_checkout` (and the workplace with several), so they land on that shift and status.
+4. **Day off** (the chosen workplace's, else the default's): an amber notice *"Holiday: Pchum Ben at Mean Chey: nobody is expected today."*; the counts count nobody and cells show *Day off* (a kept corrected record still shows).
+5. **The list, in groups:**
+   - **Needs attention**: absent / no record, late, forgot check-out or left early in either shift (absent first);
+   - **Not yet**: only when non-empty;
+   - **On time**: the first 5, then *Show all N*.
+
+   Each row: the name (opening their attendance, §7.4), the workplace under it when there are several (and *Inactive*), then **both shifts side by side** (desktop: a column per shift under one header; phones: the two shifts stack inside the row's card). Each shift shows the status badge, *In 07:12 · Out 12:03* (or *No check-in*, *In 07:12 · Forgot check-out*, *… · Left 40 min early*), the **Corrected** marker (the reason as its tooltip), the employee's own times only when they differ from the shift's (*Custom 07:30–12:00*), a shift they don't work as *Not their shift*, and with `attendance.correct` **Fix** / **Add record**.
+6. **"N not counted today"**: one collapsed line under the list that opens the employees not expected that day and in no count: **Starts later** (with *from 20 Oct 2026*) and **Not tracked** (supervisors switched off), filtered by the search.
+
+**Fix / Add record** (`attendance.correct`) opens a sheet with the current values (*Now recorded*, the shift's times that day at the employee's workplace), **Came to work / Absent**, the check-in time (present or late follows from it), the check-out (**Out** + its time, **Forgot**, **Not yet**) and a **required reason**. Saving refreshes the day and today's state.
 
 ### 7.6 Scheduling (កាលវិភាគ, `/attendance/scheduling`)
 
@@ -561,35 +572,31 @@ After a month ends, a tracked employee whose **missing time is at least 1 hour**
 
 ### 7.8 Dashboard (ផ្ទាំងសង្ខេប, `/attendance/dashboard`, `attendance.view`)
 
-How attendance went over a period for everyone in scope (API FEATURES §22.18). **Every employee's figures are their My attendance figures** for the same period: the API uses one calculation for both. Staff don't see the menu entry (they keep My attendance).
+One job: **how the period went, and who needs a talk** (API FEATURES §22.18). **Every employee's figures are their My attendance figures** for the same period: the API uses one calculation for both. Staff don't see the menu entry (they keep My attendance). What's happening now is on Today.
 
 From top to bottom (one column on phones and in the Mini App):
 
-1. **Filters**, all kept in the address (`?period=today|week|month|custom&from&to&workplace&role&shift&employees=id,id`), so a view can be shared and reloaded:
-   - **Period** chips: Today, This week (Monday–Sunday), **This month** (the default), Custom (two date pickers, at most 366 days; an over-long or reversed range shows a warning).
-   - **Workplace** (only when there is more than one), **Role**, **Shift**.
-   - **Employees**: a searchable multi-select of the employees in scope (Khmer and English names, Telegram username), narrowed to the chosen workplace and role.
-   - **Reset filters**.
-2. **Six KPI cards** (two per row on phones):
-   - Attendance rate (*141 of 156 shifts*);
-   - Absence rate (*54 h of 546 h scheduled*);
-   - Lateness rate (*45 late · avg 17m*);
-   - Forgot check-out;
-   - **Hours balance**: red when negative, green when positive, with *+17.9 h extra · −66.9 h missing*;
-   - Pending requests (*0 approved · 0 rejected*), counting requests submitted in the period.
-3. **Today · live**: one card per shift, whatever the period, with the other filters applied. Each card shows its times and a status badge (*Upcoming*, *Check-in open*, *In progress*, *Ended*), then *checked in / expected*, late, absent and not yet. The shift under way is outlined.
-4. **Trend** (a line chart, recharts): attendance rate as a solid line and lateness rate as a dashed line, per day, or per week when the period is over 62 days. The tooltip shows the date and both rates. Next to it on PC, the **weekday × shift heatmap**: darker cells are worse ((late + absent) ÷ expected); hovering or tapping a cell shows its counts (*Mon · Morning shift: 12 expected, 2 late, 1 absent (25.0%)*).
-5. **How late**: horizontal bars for 1–5, 6–15, 16–30 and 31–44 minutes (45+ only when there is one). Next to it, **Attendance rate by group**: per workplace (hidden when the data has only one) and per role.
-6. **Employees table**:
-   - **Columns:** name, role, workplace (with several), expected, attended, rate, late, late time (*1h 20* / *15m*), absent, forgot check-out, extra, missing and balance hours (*+2 h* / *−3 h*), pending requests, latest request.
-   - **Sorting:** every column. Tap a header for ascending, again for descending, a third time for the default order.
-   - **Needs attention:** the top 5 by absent × 2 + late + forgot (never at 0) are tinted red with a *Needs attention* label.
-   - **Links:** a name opens that employee's attendance page; the supervisor's own row opens My attendance.
-   - **Phones:** the table scrolls sideways inside its card; the page itself never does.
-   - **Excel** exports exactly the rows on screen, in their order, built in the browser with ExcelJS. The file has a title, the period and active filters, headers in the current language, numbers as numbers, and the needs-attention rows tinted. In the Mini App the file is offered through the share sheet.
-7. **Data quality**: manual corrections in the period, and refused check-ins (too far, poor GPS (only before GPS accuracy stopped refusing), other), with the total.
+1. **Filters**, all kept in the address (`?period=month|last_month|week|custom&from&to&workplace&employees=id,id&role&shift`), so a view can be shared and reloaded:
+   - **Period** chips: **This month** (the default), Last month, This week (Monday–Sunday), Custom (two date pickers, at most 366 days; an over-long or reversed range shows a warning).
+   - **Workplace** (only when there is more than one) and **Employees**: a searchable multi-select of the employees in scope (Khmer and English names, Telegram username), narrowed to the chosen workplace and role.
+   - **More**: a popover with **Role** and **Shift** (the button counts the ones set, *More (1)*).
+   - **Excel** on the right.
+2. **Four KPI cards** (2 × 2 on phones, 4 in a row on desktop), each with the change against the previous period of the same length (the API's `previous`: last month for a month, last week for a week, the same number of days before for a custom range), ▲ / ▼ coloured green when better and red when worse, *— vs Nov* when that period had no shifts:
+   - **Attendance**: *94.0%* · *412/438 shifts* · *▲ 1.2 vs Nov* (higher is better);
+   - **Late**: the count · *avg 17m* · *▼ 5 vs Nov* (fewer is better);
+   - **Hours balance**: red when negative, green when positive, *+14 h extra · −52 h missing* and its change;
+   - **Requests to review**: the pending count (requests submitted in the period); the card opens **Requests**, whose default tab is the pending ones to review. Its change is neutral (stone).
+3. **When problems happen**: the weekday × shift heatmap, each cell showing **late + absent** as a number, darker = more (one red ramp from the theme). Tapping a cell lists the employees behind it with their late / absent counts (*3 late*, *1 absent*); each name opens their attendance page. A cell with nothing to show is quiet and not tappable.
+4. **Employees table**, 8 columns:
+   - **Name** (the workplace under it when there are several), **Attendance** (*38/44 · 86.4%*), **Late** (*7 · 1h 20*), **Absent**, **Forgot out**, **Early leave** (checked out before the shift's end), **Balance** (red / green hours), **Request** (a *Pending* badge, else —);
+   - **default order: needs attention first** (the API's score: absent × 2 + late + forgot + early leave, highest first, never flagged at 0); the top 5 have a **red dot** before the name;
+   - every column sorts: tap a header for ascending, again for descending, a third time for the default order;
+   - the name opens that employee's attendance page; the viewer's own row opens My attendance;
+   - phones: the table scrolls sideways inside its card; the page itself never does.
 
-**States:** skeletons while loading; *No shifts in this period* when nothing counts; on an error, the message with **Try again**. The page refetches every minute (Today).
+**Excel** exports exactly the rows on screen, in their order, with **every detail column** (more than the table shows): name, role, workplace (with several), expected, attended, rate %, late, late minutes, absent, forgot check-out, early leave, extra h, missing h, balance h, pending requests, latest request, needs attention. Built in the browser with ExcelJS: a title, the period and active filters, headers in the current language, numbers as numbers, the needs-attention rows tinted. In the Mini App the file is offered through the share sheet.
+
+**States:** skeletons while loading; *No shifts in this period* when nothing counts; on an error, the message with **Try again**. The page refetches every minute.
 
 Rates have one decimal (*92.5%*), hours at most one (*−3.5 h*). All texts are in English and Khmer.
 
@@ -902,7 +909,7 @@ Supervisors never see detailed permissions; they see feature levels only on the 
 | Attendance → check screen, My attendance, Home card (check in / out) | ❌ (not tracked) | ❌ (not tracked) | ✅ always | ✅ always |
 | Turn supervisor attendance on / off (User form → Track attendance) | ✅ | ✅ | ❌ never | ❌ never |
 | Attendance → Today (each day's attendance in scope) | ✅ staff and supervisors | Attendance = View only (default) | Attendance = View only (default Off): staff | ❌ never |
-| Attendance → Dashboard (KPIs, trend, heatmap, employee table, Excel) | ✅ staff and supervisors | Attendance = View only (default) | Attendance = View only (default Off): staff and their own row | ❌ never (My attendance only) |
+| Attendance → Dashboard (KPIs vs the previous period, heatmap, employee table, Excel) | ✅ staff and supervisors | Attendance = View only (default) | Attendance = View only (default Off): staff and their own row | ❌ never (My attendance only) |
 | Fix / add attendance records | ✅ | Attendance corrections = Full (default) | Attendance corrections = Full (default Off): staff | ❌ never |
 | Settings → Workplaces (view: list, location, schedule read-only, employees) | ✅ | Workplaces ≥ View only (default; set by the superadmin) | ❌ never | ❌ never |
 | Edit existing workplaces (name, address, map pin, radius) | ✅ | Workplaces ≥ Record (default View only; set by the superadmin) | ❌ never | ❌ never |

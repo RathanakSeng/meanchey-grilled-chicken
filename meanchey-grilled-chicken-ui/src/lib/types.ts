@@ -1580,6 +1580,16 @@ export interface AttendanceSummaryDay {
   not_tracked?: boolean
 }
 
+export interface AttendanceSummaryMonth {
+  month: number
+  expected: number
+  attended: number
+  attendance_rate: number | null
+  late_count: number
+  late_minutes: number
+  absent: number
+}
+
 export interface AttendanceSummary {
   timezone: string
   /** `month` null: the whole year; `end` is at most today. */
@@ -1597,6 +1607,8 @@ export interface AttendanceSummary {
   kpis: AttendanceSummaryKpis
   /** Newest first, from the period start (or the account's creation) to today. */
   days: AttendanceSummaryDay[]
+  /** Whole-year periods: January → the last month listed, each equal to that month's summary. */
+  months?: AttendanceSummaryMonth[] | null
   /** Monthly periods only: the month's request, its eligibility and the lock (see requests). */
   request: AttendanceRequestBrief | null
   request_eligibility: RequestEligibility | null
@@ -1711,44 +1723,14 @@ export interface DashboardKpis {
   attended: number
   attendance_rate: number | null
   absent: number
-  absent_minutes: number
-  scheduled_minutes: number
-  absence_rate: number | null
   late: number
   late_minutes: number
   lateness_rate: number | null
   avg_late_minutes: number | null
-  forgot: number
-  forgot_checkout_rate: number | null
   extra_minutes: number
   missing_minutes: number
   balance_minutes: number
   requests: Record<DashboardRequestStatus, number>
-}
-
-export interface DashboardTodayShift {
-  code: ShiftCode
-  name_km: string
-  name_en: string
-  start: string
-  end: string
-  status: 'upcoming' | 'open' | 'in_progress' | 'ended'
-  expected: number
-  checked_in: number
-  late: number
-  absent: number
-  not_yet: number
-  no_record: number
-}
-
-export interface DashboardTrendPoint {
-  start: string
-  end: string
-  expected: number
-  attended: number
-  late: number
-  attendance_rate: number | null
-  lateness_rate: number | null
 }
 
 export interface DashboardHeatCell {
@@ -1758,20 +1740,8 @@ export interface DashboardHeatCell {
   late: number
   absent: number
   rate: number | null
-}
-
-export type LatenessBucket = '1-5' | '6-15' | '16-30' | '31-44' | '45+'
-
-export interface DashboardGroup {
-  id?: string | null
-  name?: string | null
-  role?: Role | null
-  employees: number
-  expected: number
-  attended: number
-  late: number
-  absent: number
-  attendance_rate: number | null
+  /** Who was late or absent there (most first); they add up to the cell. */
+  employees: { user: UserRef; late: number; absent: number }[]
 }
 
 export interface DashboardEmployee {
@@ -1784,12 +1754,15 @@ export interface DashboardEmployee {
   late_minutes: number
   absent: number
   forgot: number
+  /** Checked out before the scheduled end. */
+  early_leave: number
   extra_minutes: number
   missing_minutes: number
   balance_minutes: number
   attendance_rate: number | null
   pending_requests: number
   latest_request_status: DashboardRequestStatus | null
+  /** absent × 2 + late + forgot + early leave. */
   score: number
   needs_attention: boolean
 }
@@ -1797,19 +1770,12 @@ export interface DashboardEmployee {
 export interface AttendanceDashboard {
   timezone: string
   server_time: string
-  period: { start: string; end: string; days: number; bucket: 'day' | 'week'; today: string }
+  period: { start: string; end: string; days: number; today: string }
   kpis: DashboardKpis
-  today: { date: string; day_off: boolean; shifts: DashboardTodayShift[] }
-  trend: DashboardTrendPoint[]
+  /** The period of the same length just before (month → the month before), same filters. */
+  previous: { start: string; end: string; kpis: DashboardKpis }
   heatmap: DashboardHeatCell[]
-  lateness_buckets: { key: LatenessBucket; count: number }[]
-  by_workplace: DashboardGroup[]
-  by_role: DashboardGroup[]
   employees: DashboardEmployee[]
-  data_quality: {
-    corrections: number
-    refused_check_ins: { too_far: number; poor_gps: number; other: number; total: number }
-  }
   shifts: { code: ShiftCode; name_km: string; name_en: string }[]
   workplace_options: WorkplaceRef[]
   employee_options: { user: UserRef; role: Role; workplace_id: string | null }[]

@@ -1,5 +1,5 @@
-"""`GET /attendance/dashboard`: KPIs, today's shifts, trend, heatmap, lateness, breakdowns,
-one row per employee and data quality, over a period and filters (docs/FEATURES.md §22.18).
+"""`GET /attendance/dashboard`: KPIs (with the previous period's), the weekday × shift heatmap
+and one row per employee, over a period and filters (docs/FEATURES.md §22.18).
 
 Rates are percentages with one decimal (0–100), null when their denominator is 0. Minutes are
 whole minutes (the UI shows hours)."""
@@ -18,20 +18,13 @@ RequestStatus = Literal["pending", "approved", "rejected"]
 
 
 class DashboardPeriod(BaseModel):
-    """`start` / `end`: `from` / `to` as asked (inclusive); `bucket`: the trend's (weeks above
-    62 days); `today`: the business date (figures never go past it)."""
+    """`start` / `end`: `from` / `to` as asked (inclusive); `today`: the business date (figures
+    never go past it)."""
 
     start: date
     end: date
     days: int
-    bucket: Literal["day", "week"]
     today: date
-
-
-class DashboardRate(BaseModel):
-    rate: float | None
-    numerator: int
-    denominator: int
 
 
 class DashboardRequests(BaseModel):
@@ -45,50 +38,29 @@ class DashboardKpis(BaseModel):
     attended: int  # checked in (present + late)
     attendance_rate: float | None  # attended / expected
     absent: int
-    absent_minutes: int
-    scheduled_minutes: int
-    absence_rate: float | None  # absent minutes / scheduled minutes
     late: int
     late_minutes: int
     lateness_rate: float | None  # late / attended (check-ins)
     avg_late_minutes: float | None  # over late check-ins only
-    forgot: int
-    forgot_checkout_rate: float | None  # forgot / attended
     extra_minutes: int
     missing_minutes: int
     balance_minutes: int  # extra - missing (signed)
     requests: DashboardRequests
 
 
-class DashboardTodayShift(BaseModel):
-    code: ShiftCode
-    name_km: str
-    name_en: str
-    start: str  # "HH:MM" (the filtered workplace's, else the default's)
-    end: str
-    status: Literal["upcoming", "open", "in_progress", "ended"]
-    expected: int
-    checked_in: int  # present + late
+class DashboardPrevious(BaseModel):
+    """The period of the same length just before (whole months → the months before, else the
+    same number of days ending the day before `from`), same filters and calculation."""
+
+    start: date
+    end: date
+    kpis: DashboardKpis
+
+
+class DashboardHeatEmployee(BaseModel):
+    user: UserRef
     late: int
     absent: int
-    not_yet: int  # no record, the check-in window still open (before the absent cutoff)
-    no_record: int  # past the cutoff without a record (the scheduler hasn't written it yet)
-
-
-class DashboardToday(BaseModel):
-    date: date
-    day_off: bool  # the headline workplace's day is off
-    shifts: list[DashboardTodayShift]
-
-
-class DashboardTrendPoint(BaseModel):
-    start: date  # the bucket's first day (a week starts on Monday, clipped to `from`)
-    end: date
-    expected: int
-    attended: int
-    late: int
-    attendance_rate: float | None
-    lateness_rate: float | None
 
 
 class DashboardHeatCell(BaseModel):
@@ -98,25 +70,8 @@ class DashboardHeatCell(BaseModel):
     late: int
     absent: int
     rate: float | None  # (late + absent) / expected
-
-
-class DashboardBucket(BaseModel):
-    key: Literal["1-5", "6-15", "16-30", "31-44", "45+"]
-    count: int
-
-
-class DashboardGroup(BaseModel):
-    """One workplace (`id`, `name`) or one role (`role`)."""
-
-    id: uuid.UUID | None = None
-    name: str | None = None
-    role: Role | None = None
-    employees: int
-    expected: int
-    attended: int
-    late: int
-    absent: int
-    attendance_rate: float | None
+    # Who was late or absent there (late + absent > 0), most first; they add up to the cell.
+    employees: list[DashboardHeatEmployee]
 
 
 class DashboardEmployee(BaseModel):
@@ -129,26 +84,15 @@ class DashboardEmployee(BaseModel):
     late_minutes: int
     absent: int
     forgot: int
+    early_leave: int  # checked out before the scheduled end
     extra_minutes: int
     missing_minutes: int
     balance_minutes: int
     attendance_rate: float | None
     pending_requests: int
     latest_request_status: RequestStatus | None
-    score: int  # absent × 2 + late_count + forgot
+    score: int  # absent × 2 + late_count + forgot + early_leave
     needs_attention: bool  # among the top 5 scores, and score > 0
-
-
-class DashboardRefused(BaseModel):
-    too_far: int
-    poor_gps: int  # ATTENDANCE_LOCATION_INACCURATE (refused until migration 0027)
-    other: int  # outside the windows, duplicates, day off…
-    total: int
-
-
-class DashboardDataQuality(BaseModel):
-    corrections: int  # corrected records in the period
-    refused_check_ins: DashboardRefused
 
 
 class DashboardShiftName(BaseModel):
@@ -170,14 +114,9 @@ class DashboardOut(BaseModel):
     server_time: datetime
     period: DashboardPeriod
     kpis: DashboardKpis
-    today: DashboardToday
-    trend: list[DashboardTrendPoint]
+    previous: DashboardPrevious
     heatmap: list[DashboardHeatCell]
-    lateness_buckets: list[DashboardBucket]
-    by_workplace: list[DashboardGroup]
-    by_role: list[DashboardGroup]
     employees: list[DashboardEmployee]
-    data_quality: DashboardDataQuality
     shifts: list[DashboardShiftName]
     workplace_options: list[UserWorkplace]
     employee_options: list[DashboardEmployeeOption]

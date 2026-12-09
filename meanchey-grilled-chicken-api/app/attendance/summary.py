@@ -9,7 +9,9 @@ schedule change never rewrites the past and corrected records count with their c
 - **late** = late records, sum(late_minutes); **early** / **overtime** = records with minutes > 0
 - missing = absent + late minutes; extra = early + overtime minutes; balance = extra - missing
 - forgot check-out = records with `checkout_status = forgot_checkout`
-- scheduled = sum(scheduled minutes) over every counted record (the dashboard's absence rate)
+- **left early** = checked-out records whose check-out is before the scheduled end (whole
+  minutes; check-out opens at the end, so only a correction makes one)
+- rates: percentages with one decimal, None without a denominator (`rate`)
 
 Which records count (days off and untracked periods excluded) is decided once, for My
 attendance and the dashboard alike, in `app.services.attendance_kpi_service`.
@@ -33,6 +35,7 @@ class SummaryRecord(Protocol):
     early_minutes: int
     overtime_minutes: int
     checkout_status: str | None
+    check_out_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,18 @@ def period(year: int | None, month: int | None, today: date) -> Period:
     return Period(year, month, start, min(last, today))
 
 
+def rate(numerator: int, denominator: int) -> float | None:
+    """A percentage with one decimal; None when the denominator is 0."""
+    return round(numerator * 100 / denominator, 1) if denominator else None
+
+
+def left_early_minutes(r: SummaryRecord) -> int:
+    """Whole minutes a checked-out shift ended before its scheduled end (0 otherwise)."""
+    if r.checkout_status != "checked_out" or r.check_out_at is None:
+        return 0
+    return max(0, int((r.scheduled_end - r.check_out_at).total_seconds() // 60))
+
+
 def scheduled_minutes(r: SummaryRecord) -> int:
     return max(0, round((r.scheduled_end - r.scheduled_start).total_seconds() / 60))
 
@@ -106,7 +121,7 @@ class Kpis:
     early: Count
     overtime: Count
     forgot_checkout: int = 0
-    scheduled_minutes: int = 0
+    left_early: int = 0  # checked out before the scheduled end
 
     @property
     def missing_minutes(self) -> int:
@@ -132,7 +147,6 @@ def kpis(records: Iterable[SummaryRecord], shift_codes: Sequence[str]) -> Kpis:
     )
     for r in records:
         scheduled = scheduled_minutes(r)
-        out.scheduled_minutes += scheduled
         if r.status == "absent":
             out.absent.add(r.shift_code, scheduled)
             continue
@@ -147,4 +161,6 @@ def kpis(records: Iterable[SummaryRecord], shift_codes: Sequence[str]) -> Kpis:
         out.overtime.add(r.overtime_minutes)
         if r.checkout_status == "forgot_checkout":
             out.forgot_checkout += 1
+        if left_early_minutes(r) > 0:
+            out.left_early += 1
     return out

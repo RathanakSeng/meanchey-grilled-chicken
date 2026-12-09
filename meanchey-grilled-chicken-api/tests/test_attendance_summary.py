@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import update
 
 from app.attendance import summary as summ
-from app.models import AttendanceRecord, Role, User
+from app.models import AttendanceHoliday, AttendanceRecord, Role, User
 from tests.conftest import assert_error, at, auth
 
 
@@ -156,6 +156,44 @@ async def test_whole_year_and_creation_date(client, clock, month) -> None:
     # Before the account existed: nothing.
     body = await _get(client, month, "/attendance/me/summary?year=2026&month=8")
     assert body["days"] == [] and body["kpis"]["present"]["total_shifts"] == 0
+
+
+async def test_year_months(client, session, clock, workplace, month, make_user) -> None:
+    """A whole year's `months` run January → this month and each equals that month's own
+    summary (a holiday's kept record and an untracked day count in neither)."""
+    clock("16:00")
+    session.add_all(
+        [
+            AttendanceHoliday(
+                name_km="ថ្ងៃឈប់", name_en="Day off", start_date=date(2026, 10, 6),
+                end_date=date(2026, 10, 6), scope="all",
+            ),
+            _record(month, workplace, "2026-10-06", "morning", "present", check_out="12:00",
+                    corrected=True, correction_reason="Came anyway", source="correction"),
+        ]
+    )  # fmt: skip
+    await session.commit()
+    body = await _get(client, month, "/attendance/me/summary?year=2026")
+    months = body["months"]
+    assert [m["month"] for m in months] == list(range(1, 11))
+    for m in months:
+        k = (await _get(client, month, f"/attendance/me/summary?year=2026&month={m['month']}"))[
+            "kpis"
+        ]
+        attended, absent = k["present"]["total_shifts"], k["absent"]["total_shifts"]
+        assert (m["attended"], m["absent"], m["expected"]) == (attended, absent, attended + absent)
+        assert (m["late_count"], m["late_minutes"]) == (k["late"]["count"], k["late"]["minutes"])
+        assert m["attendance_rate"] == summ.rate(attended, attended + absent)
+    october = months[9]
+    assert (october["expected"], october["attended"], october["late_count"]) == (6, 4, 2)
+    assert october["attendance_rate"] == 66.7
+    assert months[0] == {
+        "month": 1, "expected": 0, "attended": 0, "attendance_rate": None,
+        "late_count": 0, "late_minutes": 0, "absent": 0,
+    }  # fmt: skip
+    # A month period has no `months`.
+    one = await _get(client, month, "/attendance/me/summary?year=2026&month=10")
+    assert one["months"] is None
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { usePermission } from '@/auth/usePermission'
@@ -31,6 +31,7 @@ import {
 import { CheckButton, DayOffNotice, TrackingNotice } from './AttendanceCard'
 import { FixSheet, type FixTarget } from './FixSheet'
 import { RequestStrip } from './requests/RequestStrip'
+import { TrendChart } from './TrendChart'
 
 /** My attendance (tracked employees): the check button, my KPIs and my days. */
 export function MyAttendancePage() {
@@ -133,6 +134,14 @@ function AttendanceHistory({
   const summary = useAttendanceSummary(who, period)
   const data = summary.data
   const [fix, setFix] = useState<FixTarget | null>(null)
+  // A day tapped in the trend: its row is scrolled to and highlighted for a moment.
+  const [highlight, setHighlight] = useState<string | null>(null)
+  useEffect(() => {
+    if (!highlight) return
+    document.getElementById(`day-${highlight}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const timer = window.setTimeout(() => setHighlight(null), 2500)
+    return () => window.clearTimeout(timer)
+  }, [highlight])
   const openFix =
     canCorrect && data && !data.month_locked
       ? (date: string, s: AttendanceSummaryDayShift) =>
@@ -152,6 +161,12 @@ function AttendanceHistory({
       ) : data ? (
         <div className={cx('space-y-4', summary.isFetching && 'opacity-70')}>
           <Kpis summary={data} />
+          <TrendChart
+            summary={data}
+            onDay={setHighlight}
+            onFix={openFix}
+            onMonth={(month) => setPeriod({ year: data.period.year, month })}
+          />
           <RequestStrip summary={data} mine={who === 'me'} />
           {data.days.length === 0 || !data.days.some((d) => d.shifts.some((s) => s.record)) ? (
             <Card>
@@ -165,7 +180,7 @@ function AttendanceHistory({
               {canCorrect && data.month_locked && (
                 <p className="mb-2 text-xs text-stone-500">🔒 {t('attendance.requests.lockedFixHint')}</p>
               )}
-              <DayTable summary={data} days={data.days} onFix={openFix} />
+              <DayTable summary={data} days={data.days} onFix={openFix} highlight={highlight} />
             </Card>
           ) : (
             <YearByMonth summary={data} onFix={openFix} />
@@ -427,10 +442,13 @@ function DayTable({
   summary,
   days,
   onFix,
+  highlight,
 }: {
   summary: AttendanceSummary
   days: AttendanceSummaryDay[]
   onFix?: (date: string, s: AttendanceSummaryDayShift) => void
+  /** The day tapped in the trend chart. */
+  highlight?: string | null
 }) {
   const { t } = useTranslation()
   const isMobile = useIsMobileLayout()
@@ -445,7 +463,11 @@ function DayTable({
     return (
       <ul className="-my-2 divide-y divide-stone-100">
         {days.map((d) => (
-          <li key={d.date} className={cx('py-3', d.not_tracked && 'opacity-60')}>
+          <li
+            key={d.date}
+            id={`day-${d.date}`}
+            className={cx('scroll-mt-20 py-3 transition-colors', d.not_tracked && 'opacity-60', highlight === d.date && 'rounded-lg bg-brand-50')}
+          >
             <p className="mb-1.5 flex flex-wrap items-center gap-2 text-sm font-semibold text-stone-800">
               {names.day(d.date)}
               {d.not_tracked ? <NotTrackedTag /> : d.day_off && <DayOffTag off={d.day_off} />}
@@ -502,7 +524,11 @@ function DayTable({
         </thead>
         <tbody className="divide-y divide-stone-100">
           {days.map((d) => (
-            <tr key={d.date} className={cx(d.not_tracked && 'bg-stone-50 text-stone-500')}>
+            <tr
+              key={d.date}
+              id={`day-${d.date}`}
+              className={cx('transition-colors', d.not_tracked && 'bg-stone-50 text-stone-500', highlight === d.date && 'bg-brand-50')}
+            >
               <td className={cx(cell, 'whitespace-nowrap font-medium text-stone-800')}>
                 {names.day(d.date)}
               </td>
